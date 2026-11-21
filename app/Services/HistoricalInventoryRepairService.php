@@ -348,19 +348,18 @@ class HistoricalInventoryRepairService
             foreach ($rels->xpath('//*[local-name()="Relationship"]') as $rel) if ((string) $rel['Id'] === $id && (string) $rel['TargetMode'] !== 'External') $target = (string) $rel['Target'];
             if (! $target || str_contains($target, '..')) throw new \RuntimeException('Missing or unsupported worksheet: '.$name);
             $strings = [];
-            $stream = $zip->getStream('xl/sharedStrings.xml');
-            if ($stream) {
-                $xml = \XMLReader::fromStream($stream, null, LIBXML_NONET);
+            $sharedXml = $zip->getFromName('xl/sharedStrings.xml');
+            if ($sharedXml !== false) {
+                $xml = \XMLReader::XML($sharedXml, null, LIBXML_NONET);
                 while ($xml->read()) if ($xml->nodeType === \XMLReader::ELEMENT && $xml->localName === 'si') {
                     $node = simplexml_load_string($xml->readOuterXml(), \SimpleXMLElement::class, LIBXML_NONET);
                     $strings[] = implode('', array_map('strval', $node->xpath('//*[local-name()="t"]')));
                 }
                 $xml->close();
-                fclose($stream);
             }
-            $stream = $zip->getStream(str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target);
-            if (! $stream) throw new \RuntimeException('Cannot read worksheet: '.$name);
-            $xml = \XMLReader::fromStream($stream, null, LIBXML_NONET);
+            $sheetXml = $zip->getFromName(str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target);
+            if ($sheetXml === false) throw new \RuntimeException('Cannot read worksheet: '.$name);
+            $xml = \XMLReader::XML($sheetXml, null, LIBXML_NONET);
             try {
                 while ($xml->read()) if ($xml->nodeType === \XMLReader::ELEMENT && $xml->localName === 'row') {
                     $node = simplexml_load_string($xml->readOuterXml(), \SimpleXMLElement::class, LIBXML_NONET);
@@ -380,7 +379,6 @@ class HistoricalInventoryRepairService
                 }
             } finally {
                 $xml->close();
-                fclose($stream);
             }
         } finally {
             $zip->close();

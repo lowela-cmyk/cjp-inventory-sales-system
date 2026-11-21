@@ -45,7 +45,7 @@ class DashboardService
 
     private const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    /** @var Collection<string, object>|null */
+    /** @var Collection<int|string, \stdClass>|null */
     private ?Collection $fuels = null;
 
     public function __construct(
@@ -780,7 +780,7 @@ class DashboardService
 
     // ----- Helpers --------------------------------------------------------------------------------------------
 
-    /** @return Collection<string, object> approved fuels keyed by code */
+    /** @return Collection<int|string, \stdClass> approved fuels keyed by code */
     private function fuels(): Collection
     {
         return $this->fuels ??= DB::table('fuel_types')

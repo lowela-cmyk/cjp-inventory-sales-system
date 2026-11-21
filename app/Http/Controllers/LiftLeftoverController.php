@@ -35,38 +35,101 @@ class LiftLeftoverController extends Controller
 
     public function deliver(Request $request, int $haul): RedirectResponse
     {
-        $data = $request->validate(['sale_id' => ['required', 'integer']], [], ['sale_id' => 'order']);
+        $data = $request->validate([
+            'sale_id' => ['required', 'integer'],
+            'sale_item_id' => ['nullable', 'integer'],
+            'haul_id' => ['nullable', 'integer'],
+            'quantity_liters' => ['nullable', 'numeric', 'gt:0'],
+        ], [], ['sale_id' => 'order', 'quantity_liters' => 'quantity']);
         $userId = (int) $request->user()->id;
 
         $message = DB::transaction(function () use ($haul, $data, $userId): string {
             $lines = $this->linesWithFuel($haul);
-            $sale = $this->liftAllocations->truckOrderOptions($lines, true)->firstWhere('sale_id', (int) $data['sale_id']);
+            $truckIds = collect($lines)->pluck('truck_id')->unique()->values()->all();
+            $haulIds = collect($lines)->pluck('haul_id')->unique()->values()->all();
+            DB::table('trucks')->whereIn('id', $truckIds)->lockForUpdate()->get();
+            DB::table('haul_allocations')->whereIn('haul_id', $haulIds)->lockForUpdate()->get();
+
+            $options = $this->liftAllocations->truckOrderOptions($lines, true);
+            $saleItemId = isset($data['sale_item_id']) ? (int) $data['sale_item_id'] : null;
+            $targetHaulId = isset($data['haul_id']) ? (int) $data['haul_id'] : null;
+            $sale = $options->first(function (object $option) use ($data, $saleItemId, $targetHaulId): bool {
+                if ((int) $option->sale_id !== (int) $data['sale_id']) {
+                    return false;
+                }
+                if ($saleItemId !== null && (int) $option->sale_item_id !== $saleItemId) {
+                    return false;
+                }
+                if ($targetHaulId !== null && (int) $option->haul_id !== $targetHaulId) {
+                    return false;
+                }
+
+                return true;
+            });
+
             if (! $sale) {
-                throw ValidationException::withMessages(['sale_id' => 'Select an open order of this lift\'s fuel that fits in the '
-                    .number_format((float) collect($lines)->sum('leftover'), 2).' L left on the truck.']);
+                $alreadyPlanned = DB::table('haul_allocations')
+                    ->join('hauls', 'hauls.id', '=', 'haul_allocations.haul_id')
+                    ->where('haul_allocations.sale_id', (int) $data['sale_id'])
+                    ->where('haul_allocations.destination_type', 'customer')
+                    ->where('haul_allocations.status', 'planned')
+                    ->whereNull('hauls.deleted_at')
+                    ->exists();
+                throw ValidationException::withMessages([
+                    'sale_id' => $alreadyPlanned
+                        ? 'This order line is already assigned to an active lift.'
+                        : 'Select an open order line of this lift\'s fuel that fits in the '
+                            .number_format((float) collect($lines)->sum('leftover'), 2).' L left on the truck.',
+                ]);
             }
 
+            $lockedItem = DB::table('sale_items')->where('id', (int) $sale->sale_item_id)->lockForUpdate()->first(['id', 'quantity_liters', 'fulfilled_quantity_liters']);
+            $remainingOnLine = $lockedItem ? round((float) $lockedItem->quantity_liters - (float) $lockedItem->fulfilled_quantity_liters, 2) : 0.0;
             $line = collect($lines)->firstWhere('haul_id', $sale->haul_id);
+            $assignQty = isset($data['quantity_liters'])
+                ? round((float) $data['quantity_liters'], 2)
+                : (float) $sale->max_assign_liters;
+
+            if ($assignQty <= 0) {
+                throw ValidationException::withMessages(['quantity_liters' => 'Quantity must be greater than zero.']);
+            }
+            if ($assignQty > $remainingOnLine + 0.005) {
+                throw ValidationException::withMessages([
+                    'quantity_liters' => 'Quantity exceeds the order line\'s remaining '.number_format($remainingOnLine, 2).' L.',
+                ]);
+            }
+            if ($assignQty > round((float) $sale->truck_leftover, 2) + 0.005 || $assignQty > round((float) $line['leftover'], 2) + 0.005) {
+                throw ValidationException::withMessages([
+                    'quantity_liters' => 'Quantity exceeds the '.number_format((float) $sale->truck_leftover, 2).' L available of '.($sale->purchase_code ?: 'this fuel').' on the truck.',
+                ]);
+            }
+
             $this->liftAllocations->createForHaul((int) $sale->haul_id, (int) $line['fuel_type_id'], [[
                 'sale_id' => (int) $sale->sale_id,
                 'customer_id' => (int) $sale->customer_id,
-                'quantity_liters' => (float) $sale->open_liters,
+                'quantity_liters' => $assignQty,
             ]], $userId);
-            if ($sale->delivery_type !== 'depot_to_client') {
-                // A Standard order delivered from this truck: its delivery details are the lift's truck and driver.
-                DB::table('sales')->where('id', $sale->sale_id)->update([
-                    'delivery_truck_id' => $line['truck_id'],
-                    'delivery_driver_user_id' => $line['driver_user_id'],
-                    'delivery_date' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
-            $this->saleConfirmation->updateDeliveryStatus((int) $sale->sale_id, 'delivered', $userId);
+            $allocationId = (int) DB::table('haul_allocations')
+                ->where('haul_id', (int) $sale->haul_id)
+                ->where('sale_id', (int) $sale->sale_id)
+                ->where('destination_type', 'customer')
+                ->orderByDesc('id')
+                ->value('id');
+
+            DB::table('sales')->where('id', $sale->sale_id)->update([
+                'delivery_truck_id' => $line['truck_id'],
+                'delivery_driver_user_id' => $line['driver_user_id'],
+                'delivery_date' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $deliveryState = $this->saleConfirmation->deliverLineAllocation((int) $sale->sale_id, (int) $sale->sale_item_id, $allocationId, $assignQty, $userId);
             $this->truckAvailability->synchronizeStatus((int) $line['truck_id']);
 
             $left = $this->truckAvailability->leftoverOnTruck((int) $line['truck_id']);
 
-            return 'Order '.$sale->sale_code.' delivered from the truck. '
+            return number_format($assignQty, 2).' L of order '.$sale->sale_code
+                .($deliveryState === 'partially_fulfilled' ? ' delivered from the truck (order partially fulfilled). ' : ' delivered from the truck. ')
                 .($left > 0 ? number_format($left, 2).' L left on the truck.' : 'The truck is empty and Available again.');
         });
 

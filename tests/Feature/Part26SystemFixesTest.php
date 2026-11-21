@@ -416,4 +416,123 @@ class Part26SystemFixesTest extends AuditTestCase
         $this->assertSame('Depot — Audit Terminal', $row['cells'][13]);
         $page->assertSee('<td class="stock-out-source" data-stock-out-source>', false)->assertSee('<span class="stock-out-source-lines">', false)->assertSee('<span class="stock-out-source-line">Depot — Audit Terminal</span>', false);
     }
+
+    public function test_multi_purchase_depot_to_client_order_attaches_per_line_to_lifted_truck_and_supports_partial_fulfillment(): void
+    {
+        $a = $this->actors();
+        $truck1 = $this->truck('TRK-001', 40000);
+        $truck2 = $this->truck('TRK-002', 40000);
+        $pur204 = $this->purchase($a, 'PUR-PREM-204', 20000, 'PREM');
+        $pur205 = $this->purchase($a, 'PUR-PREM-205', 20000, 'PREM');
+
+        $haul456 = $this->liftOnto($a, $truck1, $pur204, 20000);
+
+        $this->actingAs($a['sales'])->from(route('sales-officer.sales'))->post(route('sales-officer.sales.store'), [
+            'idempotency_key' => (string) Str::uuid(),
+            'form_context' => 'record-sale',
+            'delivery_type' => 'depot_to_client',
+            'customer_id' => $a['customer'],
+            'sales_order_number' => 'CJP-001822',
+            'sale_date' => '2026-11-21',
+            'items' => [
+                ['purchase_item_id' => $pur204, 'quantity_liters' => 20000, 'unit_price' => 65],
+                ['purchase_item_id' => $pur205, 'quantity_liters' => 20000, 'unit_price' => 65],
+            ],
+            'payment_method' => 'cash_on_delivery',
+            'payment_terms' => 'installment',
+        ])->assertSessionHasNoErrors();
+        $saleId = $this->lastSaleId();
+        $item204 = (int) DB::table('sale_items')->where('sale_id', $saleId)->where('purchase_item_id', $pur204)->value('id');
+        $item205 = (int) DB::table('sale_items')->where('sale_id', $saleId)->where('purchase_item_id', $pur205)->value('id');
+
+        // Modal lists the PUR-PREM-204 line with "Add to this lift" and does not show "No open order of this fuel fits".
+        $page = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk();
+        $page->assertSee('CJP-001822')->assertSee('PUR-PREM-204')->assertSee('Add to this lift')->assertDontSee('No open order of this fuel fits in the liters left.');
+
+        // Over-assigning beyond truck's 20,000 L is rejected on the server.
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->post(route('dispatch.fuel-lifting.hauls.truck-deliveries.store', $haul456), [
+            'sale_id' => $saleId,
+            'sale_item_id' => $item204,
+            'haul_id' => $haul456,
+            'quantity_liters' => 25000,
+        ])->assertSessionHasErrors('quantity_liters');
+
+        // Assigning the 20,000 L PUR-PREM-204 line succeeds and leaves PUR-PREM-205 open.
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->post(route('dispatch.fuel-lifting.hauls.truck-deliveries.store', $haul456), [
+            'sale_id' => $saleId,
+            'sale_item_id' => $item204,
+            'haul_id' => $haul456,
+            'quantity_liters' => 20000,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('out_for_delivery', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
+        $this->assertEquals(20000.0, (float) DB::table('sale_items')->where('id', $item204)->value('fulfilled_quantity_liters'));
+        $this->assertEquals(0.0, (float) DB::table('sale_items')->where('id', $item205)->value('fulfilled_quantity_liters'));
+        $this->assertSame('available', DB::table('trucks')->where('id', $truck1)->value('status'));
+        $this->assertEquals(0.0, (float) ($this->line($pur204)->reserved_depot));
+
+        // Remaining 20,000 L PUR-PREM-205 line can go on another lift (Schedule Lift) and completing it marks the order Delivered.
+        $this->scheduleLift($a, [['purchase_item_id' => $pur205, 'quantity_liters' => 20000]], [$saleId], ['truck_id' => $truck2])->assertSessionHasNoErrors();
+        $haul457 = $this->lastHaulId();
+        $this->completeLift($a, $haul457);
+
+        $this->assertSame('delivered', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
+        $this->assertEquals(20000.0, (float) DB::table('sale_items')->where('id', $item205)->value('fulfilled_quantity_liters'));
+
+        // Re-submitting the already-delivered line (or a line already planned on a lift) is blocked.
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->post(route('dispatch.fuel-lifting.hauls.truck-deliveries.store', $haul456), [
+            'sale_id' => $saleId,
+            'sale_item_id' => $item204,
+            'haul_id' => $haul456,
+            'quantity_liters' => 20000,
+        ])->assertSessionHasErrors();
+    }
+
+    public function test_legacy_standard_order_matched_by_fuel_cannot_take_liters_reserved_for_another_orders_purchase(): void
+    {
+        $a = $this->actors();
+        $truck = $this->truck('TRK-LEGACY', 40000);
+        $pur = $this->purchase($a, 'PUR-PREM-206', 20000, 'PREM');
+        $haul = $this->liftOnto($a, $truck, $pur, 20000);
+
+        // Open Depot-to-Client order reserves all 20,000 L of PUR-PREM-206.
+        $this->sale($a, $pur, 20000, 'depot_to_client')->assertSessionHasNoErrors();
+        $depotSaleId = $this->lastSaleId();
+
+        // Legacy Standard order (no purchase_item_id, matched only by PREM fuel_type_id).
+        $legacySaleId = (int) DB::table('sales')->insertGetId([
+            'sale_code' => 'SLS-PREM-LEG1',
+            'sales_order_number' => 'SO-LEG-1',
+            'delivery_type' => 'standard',
+            'customer_id' => $a['customer'],
+            'sale_date' => '2026-11-21',
+            'payment_method' => 'cash_on_delivery',
+            'payment_terms' => 'cod',
+            'status' => 'confirmed',
+            'delivery_status' => 'pending',
+            'created_by' => $a['sales']->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('sale_items')->insert([
+            'sale_id' => $legacySaleId,
+            'fuel_type_id' => $this->fuel('PREM'),
+            'purchase_item_id' => null,
+            'quantity_liters' => 10000,
+            'unit_price' => 65,
+            'main_quantity_liters' => 10000,
+            'line_total' => 650000,
+            'fulfilled_quantity_liters' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Legacy Standard order must be blocked from taking PUR-PREM-206 liters reserved for the Depot-to-Client order.
+        $this->deliverFromTruck($a, $haul, $legacySaleId)->assertSessionHasErrors('sale_id');
+
+        // Whereas the Depot-to-Client order owning PUR-PREM-206 delivers cleanly via the same Deliver from Truck selector.
+        $this->deliverFromTruck($a, $haul, $depotSaleId)->assertSessionHasNoErrors();
+        $this->assertSame('delivered', DB::table('sales')->where('id', $depotSaleId)->value('delivery_status'));
+        $this->assertSame('pending', DB::table('sales')->where('id', $legacySaleId)->value('delivery_status'));
+    }
 }

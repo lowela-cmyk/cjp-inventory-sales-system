@@ -30,12 +30,12 @@ class StockOutReleaseService
     /**
      * @return ?string an error message, or null when the line is fully released
      */
-    public function releaseSaleItem(int $saleItemId, string $stockOutAt, int $createdBy, ?object $allocation = null, ?string $remarks = null): ?string
+    public function releaseSaleItem(int $saleItemId, string $stockOutAt, int $createdBy, ?object $allocation = null, ?string $remarks = null, ?float $maxLiters = null): ?string
     {
-        return DB::transaction(fn () => $this->releaseLocked($saleItemId, $stockOutAt, $createdBy, $allocation, $remarks));
+        return DB::transaction(fn () => $this->releaseLocked($saleItemId, $stockOutAt, $createdBy, $allocation, $remarks, $maxLiters));
     }
 
-    private function releaseLocked(int $saleItemId, string $stockOutAt, int $createdBy, ?object $allocation, ?string $remarks): ?string
+    private function releaseLocked(int $saleItemId, string $stockOutAt, int $createdBy, ?object $allocation, ?string $remarks, ?float $maxLiters = null): ?string
     {
         $item = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
@@ -43,7 +43,10 @@ class StockOutReleaseService
             ->where('sale_items.id', $saleItemId)
             ->whereNull('sales.deleted_at')
             ->whereIn('sales.status', ['confirmed', 'partially_paid', 'paid', 'unpaid'])
-            ->where('sales.delivery_status', 'delivered')
+            ->when($allocation !== null && $maxLiters !== null,
+                fn ($query) => $query->whereIn('sales.delivery_status', ['pending', 'out_for_delivery', 'delivered']),
+                fn ($query) => $query->where('sales.delivery_status', 'delivered')
+            )
             ->lockForUpdate()
             ->first([
                 'sale_items.id',
@@ -90,6 +93,11 @@ class StockOutReleaseService
             ->first();
         $mainDue = round(max(0, $main - (float) $released->main), 2);
         $f1Due = round(max(0, $f1 - (float) $released->f1), 2);
+        if ($maxLiters !== null) {
+            $budget = round(max(0, $maxLiters), 2);
+            $mainDue = round(min($mainDue, $budget), 2);
+            $f1Due = round(min($f1Due, max(0, $budget - $mainDue)), 2);
+        }
 
         // A line recorded before purchases were chosen comes from the purchase of its lift (Depot to Client), else from
         // the oldest purchase of its fuel that still holds the liters. The purchase used is then kept on the line.

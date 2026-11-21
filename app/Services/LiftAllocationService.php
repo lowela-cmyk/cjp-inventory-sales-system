@@ -96,7 +96,7 @@ class LiftAllocationService
             $seen[$saleId] = true;
 
             if (! $sale) {
-                $errors[$key] = DB::table('haul_allocations')->where('sale_id', $saleId)->where('destination_type', 'customer')->where('status', '!=', 'cancelled')->exists()
+                $errors[$key] = DB::table('haul_allocations')->where('sale_id', $saleId)->where('destination_type', 'customer')->where('status', 'planned')->exists()
                     ? 'This order is already on another lift.'
                     : 'Select an open Depot to Client or Standard order.';
 
@@ -106,7 +106,7 @@ class LiftAllocationService
             // Part 24 #3: a Depot to Client order may take its fuel from several purchases (one order line each). Each
             // portion rides on the lift line that carries its purchase, so every purchase of the order must be on the
             // lift; a Standard order (or a line without a purchase) is matched by its fuel as before.
-            $portions = $sale->delivery_type !== 'standard' && count($sale->portions) > 1 ? $sale->portions : [[
+            $portions = $sale->delivery_type !== 'standard' && $sale->portions !== [] ? $sale->portions : [[
                 'purchase_item_id' => $sale->delivery_type === 'standard' ? null : $sale->purchase_item_id,
                 'purchase_code' => $sale->purchase_code,
                 'liters' => $sale->open_liters,
@@ -261,44 +261,141 @@ class LiftAllocationService
     }
 
     /**
-     * Part 12: open customer orders (Depot to Client or Standard, "any customer order") that fuel left on a lifted truck
-     * can deliver: not on a lift yet, supplied from the purchase the lift line carries (or, for an order recorded before
-     * purchases were chosen, of its fuel), and no larger than the liters still on that line.
+     * Open customer order lines (Depot to Client or Standard) not currently planned on a lift, with their purchase and
+     * remaining unfulfilled liters.
+     *
+     * @param  array<int, string>  $deliveryTypes
+     * @return Collection<int, \stdClass>
+     */
+    public function openDirectSaleLines(bool $lock = false, array $deliveryTypes = ['depot_to_client', 'standard']): Collection
+    {
+        $planned = DB::table('haul_allocations')
+            ->join('hauls', 'hauls.id', '=', 'haul_allocations.haul_id')
+            ->where('haul_allocations.destination_type', 'customer')
+            ->where('haul_allocations.status', 'planned')
+            ->whereNull('hauls.deleted_at')
+            ->whereNotNull('haul_allocations.sale_id')
+            ->get(['haul_allocations.sale_id', 'hauls.purchase_item_id'])
+            ->mapWithKeys(fn (object $row): array => [(int) $row->sale_id.':'.((int) ($row->purchase_item_id ?? 0)) => true])
+            ->all();
+
+        $rows = DB::table('sale_items')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->join('customers', 'customers.id', '=', 'sales.customer_id')
+            ->join('fuel_types', 'fuel_types.id', '=', 'sale_items.fuel_type_id')
+            ->leftJoin('purchase_items', 'purchase_items.id', '=', 'sale_items.purchase_item_id')
+            ->leftJoin('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->whereIn('sales.delivery_type', $deliveryTypes)
+            ->whereNull('sales.deleted_at')
+            ->whereIn('sales.status', self::OPEN_SALE_STATUSES)
+            ->whereNotIn('sales.delivery_status', ['delivered', 'cancelled'])
+            ->whereRaw('sale_items.quantity_liters > sale_items.fulfilled_quantity_liters')
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->orderByDesc('sales.sale_date')
+            ->orderByDesc('sales.id')
+            ->orderBy('sale_items.id')
+            ->get([
+                'sale_items.id as sale_item_id',
+                'sales.id as sale_id',
+                'sales.sale_code',
+                'sales.sales_order_number',
+                'sales.customer_id',
+                'customers.name as customer_name',
+                'customers.company_name',
+                'sales.delivery_type',
+                'sale_items.purchase_item_id',
+                'purchases.purchase_code',
+                'sale_items.fuel_type_id',
+                'fuel_types.name as fuel_name',
+                'sale_items.quantity_liters',
+                'sale_items.fulfilled_quantity_liters',
+            ]);
+
+        return $rows
+            ->map(function (object $row) use ($planned): ?object {
+                $purchaseItemId = $row->purchase_item_id ? (int) $row->purchase_item_id : null;
+                if (isset($planned[(int) $row->sale_id.':'.($purchaseItemId ?? 0)]) || isset($planned[(int) $row->sale_id.':0'])) {
+                    return null;
+                }
+                $openLiters = round((float) $row->quantity_liters - (float) $row->fulfilled_quantity_liters, 2);
+                if ($openLiters <= 0) {
+                    return null;
+                }
+                $row->sale_item_id = (int) $row->sale_item_id;
+                $row->sale_id = (int) $row->sale_id;
+                $row->customer_id = (int) $row->customer_id;
+                $row->purchase_item_id = $purchaseItemId;
+                $row->fuel_type_id = (int) $row->fuel_type_id;
+                $row->open_liters = $openLiters;
+
+                return $row;
+            })
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * Part 12 / Part 26: open customer order lines (Depot to Client or Standard) that fuel left on a lifted truck can
+     * deliver: matched per order line (purchase_item_id on the truck, or fuel_type_id for legacy Standard orders), with
+     * assignable quantity capped at min(line remaining, liters left of that purchase on the truck).
      *
      * @param  array<int, array{haul_id: int, purchase_item_id: int, fuel_type_id: int, leftover: float}>  $lines
-     * @return Collection<int, object> each with haul_id (the lift line it would come from) and label
+     * @return Collection<int, object> each with haul_id, sale_item_id, max_assign_liters, and label
      */
-    public function truckOrderOptions(array $lines, bool $lock = false, ?Collection $openSales = null): Collection
+    public function truckOrderOptions(array $lines, bool $lock = false, ?Collection $openLines = null): Collection
     {
         if ($lines === []) {
             return collect();
         }
 
-        // Garage to Client orders sell from garage stock, not from a truck.
-        return ($openSales ?? $this->openDirectSales($lock, ['depot_to_client', 'standard']))
-            ->map(function (object $sale) use ($lines): ?object {
-                // Part 24 #3: an order taking fuel from several purchases needs a lift carrying all of them.
-                if (count($sale->portions) > 1) {
-                    return null;
-                }
-                $sale = clone $sale;
-                foreach ($lines as $line) {
-                    $carries = $sale->purchase_item_id
-                        ? $sale->purchase_item_id === (int) $line['purchase_item_id']
-                        : $sale->fuel_type_id === (int) $line['fuel_type_id'];
-                    if ($carries && $sale->open_liters <= round((float) $line['leftover'], 2)) {
-                        $sale->haul_id = (int) $line['haul_id'];
-                        $sale->label = ($sale->company_name ?: $sale->customer_name).' · '.($sale->sales_order_number ?: $sale->sale_code)
-                            .' · '.mb_strtoupper((string) $sale->fuel_name).' '.number_format($sale->open_liters, 2).' L';
+        $items = $openLines ?? $this->openDirectSaleLines($lock, ['depot_to_client', 'standard']);
+        $hasUnboundStandard = $items->contains(fn (object $item): bool => $item->purchase_item_id === null);
+        $unreservedByHaul = $hasUnboundStandard
+            ? app(PurchaseStockService::class)->unloadableByHaul(
+                collect($lines)->pluck('purchase_item_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all(),
+                $lock
+            )
+            : [];
+        $options = collect();
 
-                        return $sale;
-                    }
+        foreach ($items as $item) {
+            foreach ($lines as $line) {
+                $truckLeftover = round((float) $line['leftover'], 2);
+                if ($truckLeftover <= 0) {
+                    continue;
+                }
+                $carries = $item->purchase_item_id
+                    ? (int) $item->purchase_item_id === (int) $line['purchase_item_id']
+                    : (int) $item->fuel_type_id === (int) $line['fuel_type_id'];
+                if (! $carries || $item->open_liters <= 0) {
+                    continue;
                 }
 
-                return null;
-            })
-            ->filter()
-            ->values();
+                // Legacy Standard orders matched by fuel_type_id cannot take liters reserved for another order's purchase_item_id.
+                $availableForLine = $item->purchase_item_id === null
+                    ? round(min($truckLeftover, max(0.0, (float) ($unreservedByHaul[(int) $line['haul_id']] ?? 0))), 2)
+                    : $truckLeftover;
+                if ($availableForLine <= 0) {
+                    continue;
+                }
+
+                $option = clone $item;
+                $cap = round(min((float) $item->open_liters, $availableForLine), 2);
+                $option->haul_id = (int) $line['haul_id'];
+                $option->truck_leftover = $availableForLine;
+                $option->max_assign_liters = $cap;
+                $option->fits_all = $item->open_liters <= $availableForLine + 0.005;
+                $option->label = ($item->company_name ?: $item->customer_name).' · '.($item->sales_order_number ?: $item->sale_code)
+                    .($item->purchase_code ? ' · '.$item->purchase_code : '')
+                    .' · '.mb_strtoupper((string) $item->fuel_name).' '.number_format($cap, 2).' L'
+                    .($cap < $item->open_liters ? ' (of '.number_format((float) $item->open_liters, 2).' L remaining)' : '');
+
+                $options->push($option);
+                break;
+            }
+        }
+
+        return $options->values();
     }
 
     /**
@@ -349,7 +446,7 @@ class LiftAllocationService
         $onLift = DB::table('haul_allocations')
             ->select('sale_id')
             ->where('destination_type', 'customer')
-            ->where('status', '!=', 'cancelled')
+            ->where('status', 'planned')
             ->whereNotNull('sale_id')
             ->when($exceptHaulIds !== [], fn ($query) => $query->whereNotIn('haul_id', $exceptHaulIds));
 
@@ -397,7 +494,10 @@ class LiftAllocationService
                     })
                     ->filter(fn (array $row): bool => $row['liters'] > 0)
                     ->values()->all();
-                if (count($sale->portions) > 1) {
+                if (count($sale->portions) === 1) {
+                    $sale->purchase_item_id = $sale->portions[0]['purchase_item_id'];
+                    $sale->purchase_code = $sale->portions[0]['purchase_code'];
+                } elseif (count($sale->portions) > 1) {
                     $sale->purchase_code = implode(' + ', array_filter(array_column($sale->portions, 'purchase_code')));
                 }
 

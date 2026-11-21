@@ -561,6 +561,7 @@ class DispatchDeliveryController extends Controller
         $liftRows = $this->liftRowsByHaul($rows->pluck('id')->all());
         $loads = $this->liftAllocations->loadSummaryByHaul($rows->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
         $openSales = $this->liftAllocations->directSaleOptions();
+        $openSaleLines = $this->liftAllocations->openDirectSaleLines();
         // Part 23 #7: a historical lift names its driver without an account; use the phone of the driver account
         // with that name when there is one (matched in PHP: portable across SQLite/MariaDB and their collations).
         $driverPhones = DB::table('users')->where('role', 'driver')->whereNotNull('phone')->where('phone', '!=', '')
@@ -653,7 +654,7 @@ class DispatchDeliveryController extends Controller
             })
             // One table row per lifting schedule; keep every haul of the schedule for per-lift actions.
             ->groupBy('schedule_group')
-            ->map(function ($group) use ($openSales): array {
+            ->map(function ($group) use ($openSaleLines): array {
                 $row = $group->first();
                 $row['hauls'] = $group->pluck('haul')->values()->all();
                 $row['can_delete'] = collect($row['hauls'])->every(fn (array $haul): bool => $haul['deletable']);
@@ -675,7 +676,7 @@ class DispatchDeliveryController extends Controller
                     ->values()->all();
                 $row['truck_leftover'] = round((float) collect($lines)->sum('leftover'), 2);
                 $row['truck_leftover_label'] = $this->formatLiters($row['truck_leftover']);
-                $row['truck_order_options'] = $row['truck_leftover'] > 0 ? $this->liftAllocations->truckOrderOptions($lines, false, $openSales) : collect();
+                $row['truck_order_options'] = $row['truck_leftover'] > 0 ? $this->liftAllocations->truckOrderOptions($lines, false, $openSaleLines) : collect();
                 $returned = round((float) collect($row['hauls'])->sum('returned'), 2);
                 $row['details'] = array_merge($row['details'], [
                     'Delivered Quantity' => $row['load']['delivered'],

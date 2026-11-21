@@ -481,29 +481,29 @@ class PurchaseStockService
         $releasedByLine = DB::table('stock_outs')->where('status', 'released')->whereNotNull('sale_item_id')->groupBy('sale_item_id')
             ->selectRaw("sale_item_id, COALESCE(SUM(CASE WHEN stock_outs.portion = 'f1' THEN quantity_liters ELSE 0 END), 0) as f1_released, COALESCE(SUM(CASE WHEN stock_outs.portion = 'f1' THEN 0 ELSE quantity_liters END), 0) as main_released");
         $onLift = DB::table('haul_allocations')->join('hauls', 'hauls.id', '=', 'haul_allocations.haul_id')->whereNull('hauls.deleted_at')
-            ->where('haul_allocations.destination_type', 'customer')->where('haul_allocations.status', '!=', 'cancelled')->whereNotNull('haul_allocations.sale_id')
+            ->where('haul_allocations.destination_type', 'customer')->where('haul_allocations.status', 'planned')->whereNotNull('haul_allocations.sale_id')
             ->when($exceptHaulIds !== [], fn (Builder $query): Builder => $query->whereNotIn('haul_allocations.haul_id', $exceptHaulIds))
-            ->distinct()->select('haul_allocations.sale_id');
-        $purchasesPerSale = DB::table('sale_items')->whereNotNull('purchase_item_id')->groupBy('sale_id')
-            ->selectRaw('sale_id, COUNT(DISTINCT purchase_item_id) as purchases');
+            ->distinct()->select(['haul_allocations.sale_id', 'hauls.purchase_item_id']);
         $rows = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->leftJoinSub($releasedByLine, 'released', 'released.sale_item_id', '=', 'sale_items.id')
-            ->leftJoinSub($purchasesPerSale, 'per_sale', 'per_sale.sale_id', '=', 'sales.id')
-            ->leftJoinSub($onLift, 'on_lift', 'on_lift.sale_id', '=', 'sales.id')
+            ->leftJoinSub($onLift, 'on_lift', function ($join): void {
+                $join->on('on_lift.sale_id', '=', 'sales.id')
+                    ->whereColumn('on_lift.purchase_item_id', '=', 'sale_items.purchase_item_id');
+            })
             ->whereNull('sales.deleted_at')
             ->whereIn('sales.status', self::OPEN_SALE_STATUSES)
             ->whereNotIn('sales.delivery_status', ['delivered', 'cancelled'])
             ->when($exceptSaleIds !== [], fn (Builder $query): Builder => $query->whereNotIn('sales.id', $exceptSaleIds))
             ->where(fn (Builder $query): Builder => $query->whereIn('sale_items.purchase_item_id', $ids)->orWhereIn('sale_items.f1_purchase_item_id', $ids))
-            ->get(['sales.id as sale_id', 'sales.delivery_type', 'per_sale.purchases', 'on_lift.sale_id as on_lift_sale_id', 'sale_items.purchase_item_id', 'sale_items.f1_purchase_item_id', 'sale_items.garage_stock_id', 'sale_items.f1_garage_stock_id',
+            ->get(['sales.id as sale_id', 'sales.delivery_type', 'on_lift.sale_id as on_lift_sale_id', 'sale_items.purchase_item_id', 'sale_items.f1_purchase_item_id', 'sale_items.garage_stock_id', 'sale_items.f1_garage_stock_id',
                 'sale_items.main_quantity_liters', 'sale_items.f1_quantity_liters', 'released.main_released', 'released.f1_released']);
 
         $orders = [];
         foreach ($rows as $row) {
             // The order's own fuel rides its lift once it is on one; an F1 portion is always taken from the depot.
             $portions = [
-                [$row->garage_stock_id || $row->on_lift_sale_id ? null : $row->purchase_item_id, (float) $row->main_quantity_liters - (float) ($row->main_released ?? 0), in_array($row->delivery_type, ['depot_to_client', 'standard'], true) && (int) ($row->purchases ?? 0) <= 1],
+                [$row->garage_stock_id || $row->on_lift_sale_id ? null : $row->purchase_item_id, (float) $row->main_quantity_liters - (float) ($row->main_released ?? 0), in_array($row->delivery_type, ['depot_to_client', 'standard'], true)],
                 [$row->f1_garage_stock_id ? null : $row->f1_purchase_item_id, (float) $row->f1_quantity_liters - (float) ($row->f1_released ?? 0), false],
             ];
             foreach ($portions as [$purchaseItemId, $liters, $flexible]) {

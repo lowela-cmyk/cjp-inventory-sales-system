@@ -162,6 +162,79 @@ class SaleConfirmationService
     }
 
     /**
+     * Releases a specific lifted allocation for one order line (supporting partial fulfillment across multiple lifts).
+     */
+    public function deliverLineAllocation(int $saleId, int $saleItemId, int $allocationId, float $liters, int $userId): string
+    {
+        return DB::transaction(function () use ($saleId, $saleItemId, $allocationId, $liters, $userId): string {
+            $sale = DB::table('sales')
+                ->where('id', $saleId)
+                ->whereNull('deleted_at')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $sale) {
+                throw new \RuntimeException('Sale record not found.');
+            }
+            if ($sale->status === 'cancelled' || $sale->delivery_status === 'cancelled') {
+                throw new \RuntimeException('Cancelled sales are read-only and remain available for audit history.');
+            }
+            if ($sale->status === 'draft') {
+                throw new \RuntimeException('Confirm the sale before starting or completing delivery.');
+            }
+            if ($sale->delivery_status === 'delivered') {
+                throw new \RuntimeException('This sale is already delivered.');
+            }
+
+            $allocation = DB::table('haul_allocations')
+                ->join('hauls', 'hauls.id', '=', 'haul_allocations.haul_id')
+                ->where('haul_allocations.id', $allocationId)
+                ->where('haul_allocations.sale_id', $saleId)
+                ->where('haul_allocations.destination_type', 'customer')
+                ->where('haul_allocations.status', '!=', 'cancelled')
+                ->whereNull('hauls.deleted_at')
+                ->whereIn('hauls.status', ['lifted', 'completed'])
+                ->lockForUpdate()
+                ->first(['haul_allocations.id', 'haul_allocations.haul_id', 'hauls.purchase_item_id']);
+
+            if (! $allocation) {
+                throw new \RuntimeException('The lift allocation could not be found.');
+            }
+
+            $error = $this->stockOutRelease->releaseSaleItem($saleItemId, now()->toDateTimeString(), $userId, $allocation, null, $liters);
+            if ($error) {
+                throw new \RuntimeException($error);
+            }
+
+            DB::table('haul_allocations')->where('id', $allocationId)->update([
+                'status' => 'delivered',
+                'updated_at' => now(),
+            ]);
+
+            $totals = DB::table('sale_items')
+                ->where('sale_id', $saleId)
+                ->selectRaw('COALESCE(SUM(quantity_liters), 0) as ordered, COALESCE(SUM(fulfilled_quantity_liters), 0) as fulfilled')
+                ->first();
+            $fullyDelivered = $totals && ((float) $totals->fulfilled + 0.005 >= (float) $totals->ordered);
+            $nextStatus = $fullyDelivered ? 'delivered' : 'out_for_delivery';
+
+            DB::table('sales')->where('id', $saleId)->update([
+                'delivery_status' => $nextStatus,
+                'delivered_at' => $fullyDelivered ? now() : null,
+                'delivery_status_updated_at' => now(),
+                'delivery_status_updated_by' => $userId,
+                'updated_at' => now(),
+            ]);
+
+            if ($fullyDelivered) {
+                app(DeliveryIntegrityService::class)->assertReleased($saleId);
+            }
+
+            return $fullyDelivered ? 'delivered' : 'partially_fulfilled';
+        });
+    }
+
+    /**
      * Reconciles the authoritative sale and receivable status based on actual item totals and payments.
      *
      * @return array{sale_status: string, receivable_status: string}

@@ -260,6 +260,22 @@
                     <h3 class="lift-section-title">Fuel Left on the Truck: {{ $row['truck_leftover_label'] }}</h3>
                     <p class="receipt-line-note">The truck stays Loaded (not Available) until this reaches 0.</p>
                     @if ($row['truck_order_options']->isNotEmpty())
+                        <div class="truck-order-lines" data-truck-order-lines>
+                            @foreach ($row['truck_order_options'] as $order)
+                                <form class="truck-line-deliver-form receipt-line" method="POST" action="{{ route($liftRoutePrefix.'.hauls.truck-deliveries.store', $row['haul_id']) }}" data-prevent-double-submit @if (($order->delivery_type ?? null) === 'standard') data-standard-conversion-form data-standard-order="true" @endif>
+                                    @csrf
+                                    <input type="hidden" name="sale_id" value="{{ $order->sale_id }}">
+                                    <input type="hidden" name="sale_item_id" value="{{ $order->sale_item_id }}">
+                                    <input type="hidden" name="haul_id" value="{{ $order->haul_id }}">
+                                    <p class="receipt-line-title"><strong>{{ $order->label }}</strong></p>
+                                    <div class="form-row">
+                                        <label for="truck_qty_{{ $order->sale_item_id }}_{{ $order->haul_id }}">Assign Liters (Max {{ number_format((float) $order->max_assign_liters, 2) }} L)</label>
+                                        <input id="truck_qty_{{ $order->sale_item_id }}_{{ $order->haul_id }}" name="quantity_liters" type="number" min="0.01" max="{{ $order->max_assign_liters }}" step="0.01" value="{{ $order->max_assign_liters }}" required>
+                                    </div>
+                                    <div class="modal-actions"><button class="btn btn-pill btn-secondary" type="submit">Add to this lift</button></div>
+                                </form>
+                            @endforeach
+                        </div>
                         <form class="truck-leftover-form" method="POST" action="{{ route($liftRoutePrefix.'.hauls.truck-deliveries.store', $row['haul_id']) }}" data-prevent-double-submit data-standard-conversion-form>
                             @csrf
                             <div class="form-row">

@@ -457,10 +457,6 @@ function syncSaleItemRow(row) {
     if (!hasF1) {
         const total = Math.round(quantity * price * 100) / 100;
         set('[data-sale-ordered]', `${format(quantity)} L`);
-        set('[data-sale-fuel-amount]', `${format(quantity)} L`);
-        set('[data-sale-total-amount]', `${format(quantity)} L`);
-        set('[data-main-total-label]', 'Fuel Total');
-        set('[data-sales-main-total]', format(total));
         set('[data-sales-line-total]', format(total));
         row.querySelector('[data-sale-quantity]')?.setCustomValidity(quantity > available ? `Only ${format(available)} L of this purchase is available.` : '');
 

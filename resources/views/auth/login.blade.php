@@ -56,8 +56,6 @@
                 </form>
 
                 <p class="login-forgot"><a href="{{ route('password.request') }}">Forgot Password?</a></p>
-
-                <p class="login-register">Don&rsquo;t have an account? <a href="{{ route('register') }}">Click Here.</a></p>
             </div>
         </section>
 

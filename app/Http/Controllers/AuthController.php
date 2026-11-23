@@ -47,13 +47,13 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
-    public function showRegister(): View|RedirectResponse
+    public function showRegister(): RedirectResponse
     {
         if (Auth::check()) {
             return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
         }
 
-        return view('auth.register');
+        return redirect()->route('login');
     }
 
     public function showForgotPassword(): View|RedirectResponse
@@ -284,37 +284,11 @@ class AuthController extends Controller
 
     public function register(Request $request): RedirectResponse
     {
-        $data = $request->validate([
-            'full_name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'contact_number' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+()\\-\\s]+$/'],
-            'role' => ['nullable', 'string', 'max:50'],
-            'password' => ['required', 'confirmed', Password::defaults()],
-        ]);
-
-        if (isset($data['role']) && strtolower($data['role']) === 'admin') {
-            throw ValidationException::withMessages([
-                'role' => 'The Administrator role cannot be requested through public registration.',
-            ]);
+        if (Auth::check()) {
+            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
         }
 
-        $allowedRoles = ['inventory_officer', 'sales_officer', 'dispatch_officer', 'driver'];
-        $requestedRole = in_array($data['role'] ?? null, $allowedRoles, true) ? $data['role'] : 'driver';
-
-        User::create([
-            'name' => $data['full_name'],
-            'email' => $data['email'],
-            'phone' => $data['contact_number'] ?? null,
-            'role' => $requestedRole,
-            'status' => 'active',
-            'approval_status' => 'pending',
-            'password' => $data['password'],
-        ]);
-
-        return redirect()
-            ->route('login')
-            ->with('status', 'Your registration is pending Admin approval.')
-            ->with('toast_type', 'warning');
+        return redirect()->route('login');
     }
 
     public function showResetPassword(): View|RedirectResponse

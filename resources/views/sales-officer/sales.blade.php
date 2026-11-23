@@ -462,7 +462,7 @@
                                     <div class="sales-item-row" data-sales-item>
                                         <div class="form-row"><label for="sale_qty_{{ $row['id'] }}_{{ $itemIndex }}">Qty Ordered</label><input form="sale-update-{{ $row['id'] }}" id="sale_qty_{{ $row['id'] }}_{{ $itemIndex }}" name="items[{{ $itemIndex }}][quantity_liters]" type="number" min="0.01" step="0.01" value="{{ $editOld("items.$itemIndex.quantity_liters", $item['quantity_liters']) }}" data-sale-quantity required></div>
                                         {{-- The Record Sales "not in the depot" hint is left out: the delivery type is fixed here. --}}
-                                    @include('sales-officer.partials.order-line', ['index' => $itemIndex, 'item' => $editItem, 'formId' => 'sale-update-'.$row['id'], 'idPrefix' => 'sale_'.$row['id'], 'lineError' => $editLineError, 'lineDeliveryType' => $row['delivery_type'], 'stockHints' => [], 'showF1Percentage' => false])
+                                    @include('sales-officer.partials.order-line', ['index' => $itemIndex, 'item' => $editItem, 'formId' => 'sale-update-'.$row['id'], 'idPrefix' => 'sale_'.$row['id'], 'lineError' => $editLineError, 'lineDeliveryType' => $row['delivery_type'], 'stockHints' => [], 'showF1' => ((float) ($editItem['f1_percentage'] ?? 0) > 0 || (float) ($editItem['f1_quantity_liters'] ?? 0) > 0), 'showF1Percentage' => false])
                                     </div>
                                 @endforeach
                             </div>

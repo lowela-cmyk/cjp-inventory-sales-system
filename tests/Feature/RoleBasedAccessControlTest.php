@@ -403,8 +403,10 @@ class RoleBasedAccessControlTest extends TestCase
             ->assertRedirect(route($dashboardRoute));
     }
 
-    public function test_registration_creates_user_in_database_and_requires_login(): void
+    public function test_public_registration_is_disabled_and_redirects_to_login(): void
     {
+        $this->get('/register')->assertRedirect(route('login'));
+
         $this->post('/register', [
             'full_name' => 'New Inventory User',
             'email' => 'new-inventory@example.com',
@@ -414,35 +416,7 @@ class RoleBasedAccessControlTest extends TestCase
             'password_confirmation' => 'password',
         ])->assertRedirect(route('login'));
 
-        $this->assertDatabaseHas('users', [
-            'name' => 'New Inventory User',
-            'email' => 'new-inventory@example.com',
-            'phone' => '09171234567',
-            'role' => 'inventory_officer',
-            'status' => 'active',
-            'approval_status' => 'pending',
-        ]);
-
-        $this->assertGuest();
-    }
-
-    public function test_public_registration_cannot_request_admin_accounts(): void
-    {
-        $this->from('/register')->post('/register', [
-            'full_name' => 'Self Escalating User',
-            'email' => 'self-escalate@example.com',
-            'contact_number' => '09171234567',
-            'role' => 'admin',
-            'status' => 'active',
-            'password' => 'password',
-            'password_confirmation' => 'password',
-        ])->assertRedirect('/register')
-            ->assertSessionHasErrors('role');
-
-        $this->assertDatabaseMissing('users', [
-            'email' => 'self-escalate@example.com',
-        ]);
-
+        $this->assertDatabaseMissing('users', ['email' => 'new-inventory@example.com']);
         $this->assertGuest();
     }
 
@@ -712,21 +686,12 @@ class RoleBasedAccessControlTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_registration_validates_unique_email_and_confirmed_password(): void
+    public function test_login_page_hides_sign_up_link(): void
     {
-        User::factory()->create([
-            'email' => 'existing@example.com',
-        ]);
-
-        $this->post('/register', [
-            'full_name' => 'Duplicate User',
-            'email' => 'existing@example.com',
-            'contact_number' => '09171234567',
-            'password' => 'password',
-            'password_confirmation' => 'different',
-        ])->assertSessionHasErrors(['email', 'password']);
-
-        $this->assertGuest();
+        $this->get('/login')
+            ->assertOk()
+            ->assertDontSee('Click Here.')
+            ->assertDontSee('/register');
     }
 
     public function test_forgot_password_sends_code_to_registered_active_account_email(): void

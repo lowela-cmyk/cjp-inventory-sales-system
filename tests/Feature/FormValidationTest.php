@@ -57,26 +57,26 @@ class FormValidationTest extends TestCase
         $this->assertNull(session()->getOldInput('password_confirmation'));
     }
 
-    public function test_registration_validates_lengths_phone_format_duplicates_and_confirmation(): void
+    public function test_registration_routes_redirect_to_login_without_creating_users(): void
     {
         User::factory()->create(['email' => 'taken@example.test']);
 
+        $this->get(route('register'))->assertRedirect(route('login'));
+
         $payload = [
-            'full_name' => str_repeat('A', 256),
-            'email' => 'taken@example.test',
-            'contact_number' => 'phone<script>',
-            'password' => 'password',
-            'password_confirmation' => 'different',
+            'full_name' => 'Blocked Candidate',
+            'email' => 'blocked@example.test',
+            'contact_number' => '09171234567',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
         ];
 
-        $this->from(route('register'))
+        $this->from(route('login'))
             ->post(route('register.store'), $payload)
-            ->assertRedirect(route('register'))
-            ->assertSessionHasErrors(['full_name', 'email', 'contact_number', 'password'])
-            ->assertSessionHasInput('email', 'taken@example.test')
-            ->assertSessionHasInput('contact_number', 'phone<script>');
+            ->assertRedirect(route('login'));
 
         $this->assertSame(1, User::count());
+        $this->assertDatabaseMissing('users', ['email' => 'blocked@example.test']);
     }
 
     public function test_admin_account_forms_validate_required_fields_uniques_lengths_statuses_and_old_input(): void

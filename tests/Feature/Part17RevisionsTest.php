@@ -142,17 +142,17 @@ class Part17RevisionsTest extends AuditTestCase
         $a = $this->actors();
         $html = $this->actingAs($a['sales'])->get(route('sales-officer.sales'))->assertOk()->getContent();
         $form = substr($html, strpos($html, 'id="record-sale-form"'), 30000);
-        foreach (['data-sale-ordered>0.00 L', 'data-sale-fuel-amount>0.00 L', 'data-sale-total-amount>0.00 L', 'data-sales-main-total>0.00<', 'data-sales-line-total>0.00<'] as $output) {
+        foreach (['data-sale-ordered>0.00 L', 'data-sales-line-total>0.00<', '>Ordered Quantity<', '>Line Total<'] as $output) {
             $this->assertStringContainsString($output, $form);
         }
-        foreach (['name="items[0][f1_purchase_item_id]"', 'name="items[0][f1_unit_price]"', 'name="items[0][f1_percentage]"', '>F1 Amount<', '>F1 Total<'] as $f1Element) {
-            $this->assertStringNotContainsString($f1Element, $form);
+        foreach (['data-sale-fuel-amount', 'data-sale-total-amount', 'data-sales-main-total', '>Ordered Amount<', '>Fuel Amount<', '>Total Amount<', '>Fuel Total<', 'name="items[0][f1_purchase_item_id]"', 'name="items[0][f1_unit_price]"', 'name="items[0][f1_percentage]"', '>F1 Amount<', '>F1 Total<'] as $removed) {
+            $this->assertStringNotContainsString($removed, $form);
         }
 
         $js = File::get(resource_path('js/app.js'));
-        $this->assertStringContainsString("set('[data-sale-fuel-amount]', `\${format(quantity)} L`);", $js);
+        $this->assertStringContainsString("set('[data-sale-ordered]', `\${format(quantity)} L`);", $js);
         $this->assertStringContainsString("const total = Math.round(quantity * price * 100) / 100;", $js);
-        $this->assertStringContainsString("set('[data-sales-main-total]', format(mainTotal));", $js);
+        $this->assertStringContainsString("set('[data-sales-line-total]', format(total));", $js);
         $this->assertStringContainsString("set('[data-sales-line-total]', format(lineTotal));", $js);
 
         $css = File::get(resource_path('css/part9.css'));
@@ -172,10 +172,8 @@ class Part17RevisionsTest extends AuditTestCase
         $editHtml = $this->actingAs($a['sales'])->get(route('sales-officer.sales'))->assertOk()->getContent();
         $this->assertStringContainsString('name="items[0][quantity_liters]" type="number"', $editHtml);
         $this->assertMatchesRegularExpression('/name="items\[0\]\[quantity_liters\]"[^>]*value="1800(?:\.00)?"/', $editHtml);
-        $this->assertSame(1, substr_count($editHtml, 'data-f1-ordered>0.00 L'));
-        $this->assertSame(1, substr_count($editHtml, 'data-f1-main>0.00 L'));
-        $this->assertSame(1, substr_count($editHtml, 'data-f1-amount>0.00 L'));
-        $this->assertSame(1, substr_count($editHtml, 'data-f1-total>0.00 L'));
+        $this->assertSame(0, substr_count($editHtml, 'data-f1-ordered>0.00 L'));
+        $this->assertGreaterThanOrEqual(2, substr_count($editHtml, 'data-sale-ordered>0.00 L'));
     }
 
     public function test_edit_purchase_shows_two_sections_and_keeps_the_part_15_locks(): void

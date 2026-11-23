@@ -69,7 +69,7 @@ class Part18RevisionsTest extends AuditTestCase
 
         $edit = $this->editSection($this->saleModal($a, $saleId));
         // Fuel Type, Fuel Price and the F1 fields sit in the same edit grid as Sales Order Number and Payment Method.
-        $this->assertMatchesRegularExpression('#name="sales_order_number".*name="items\[0\]\[purchase_item_id\]".*name="items\[0\]\[unit_price\]".*name="items\[0\]\[f1_purchase_item_id\]".*name="payment_method"#s', $edit);
+        $this->assertMatchesRegularExpression('#name="sales_order_number".*name="items\[0\]\[purchase_item_id\]".*name="items\[0\]\[unit_price\]".*name="payment_method"#s', $edit);
         $this->assertStringNotContainsString('data-stock-hint', $edit);
 
         $css = File::get(resource_path('css/app.css'));
@@ -182,7 +182,7 @@ class Part18RevisionsTest extends AuditTestCase
 
         // An open order without payments: its customer, date, line and status can still change.
         $edit = $this->editSection($this->saleModal($a, $saleId));
-        $this->assertSame(['sales_order_number', 'sale_date', 'customer_id', 'items[0][quantity_liters]', 'items[0][purchase_item_id]', 'items[0][unit_price]', 'items[0][f1_purchase_item_id]', 'items[0][f1_unit_price]', 'payment_method', 'payment_terms', 'due_date', 'status'], $this->fieldNames($edit));
+        $this->assertSame(['sales_order_number', 'sale_date', 'customer_id', 'items[0][quantity_liters]', 'items[0][purchase_item_id]', 'items[0][unit_price]', 'payment_method', 'payment_terms', 'due_date', 'status'], $this->fieldNames($edit));
         $this->assertStringNotContainsString('F1 %', $edit);
         $this->assertNoReadOnlyRows($edit);
 

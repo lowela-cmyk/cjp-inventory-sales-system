@@ -332,7 +332,7 @@ class Part24FixesTest extends AuditTestCase
             $rest = substr($modal, strpos($modal, '</template>'));
 
             // The original fields, in their original order: order line (with Truck Selection under Fuel Type / Fuel Price), payment details, delivery details, buttons.
-            $this->assertSame(1, preg_match_all('/Delivery Type<\/label>.*Customer<\/label>.*Sales Order<\/label>.*Order Date<\/label>.*Qty Ordered<\/label>.*Fuel Type<\/label>.*Fuel Price<\/label>.*Truck Selection<\/label>.*data-truck-capacity-hint.*Ordered Amount.*Fuel Amount.*Total Amount.*Fuel Total.*Line Total/s', $form));
+            $this->assertSame(1, preg_match_all('/Delivery Type<\/label>.*Customer<\/label>.*Sales Order<\/label>.*Order Date<\/label>.*Qty Ordered<\/label>.*Fuel Type<\/label>.*Fuel Price<\/label>.*Truck Selection<\/label>.*data-truck-capacity-hint.*Ordered Quantity.*Line Total/s', $form));
             $this->assertMatchesRegularExpression('/Order Payment Details.*Amount Payment<\/label>.*Reference Number<\/label>.*Date of Payment<\/label>.*Payment Terms<\/label>.*Payment Method<\/label>.*Due Date<\/label>.*Payment Status<\/label>.*Delivery Details.*Driver Name<\/label>.*Delivery Date<\/label>.*Add Order<\/button>.*Cancel<\/button>/s', $rest);
             // One order line on open; no F1 column; the Fuel Total | Line Total bar.
             $this->assertSame(1, preg_match_all('/data-sales-item[\s>]/', $form));
@@ -343,7 +343,7 @@ class Part24FixesTest extends AuditTestCase
             $this->assertStringNotContainsString('<p class="table-help">Fuel left in another purchase', $modal);
             // The added line repeats the original row: Qty Ordered | Fuel Type | Fuel Price, then the amounts and totals.
             $template = substr($modal, strpos($modal, '<template data-sale-line-template>'), strpos($modal, '</template>') - strpos($modal, '<template data-sale-line-template>'));
-            $this->assertMatchesRegularExpression('/sale-extra-line-header.*Qty Ordered<\/label>.*Fuel Type<\/label>.*Fuel Price<\/label>.*Ordered Amount.*Fuel Amount.*Total Amount.*Fuel Total.*Line Total/s', $template);
+            $this->assertMatchesRegularExpression('/sale-extra-line-header.*Qty Ordered<\/label>.*Fuel Type<\/label>.*Fuel Price<\/label>.*Ordered Quantity.*Line Total/s', $template);
             $this->assertStringContainsString('name="items[__INDEX__][quantity_liters]"', $template);
         }
 

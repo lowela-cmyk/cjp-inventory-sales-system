@@ -182,22 +182,18 @@
 </div>
 <div class="f1-breakdown" data-f1-breakdown>
     {{-- Part 17 #8: liters (app.js fills them in); Fuel Total / F1 Total / Line Total below stay in pesos. --}}
-    <div class="f1-breakdown-cell"><span>Ordered Amount</span><output data-f1-ordered>0.00 L</output></div>
+    <div class="f1-breakdown-cell"><span>Ordered Quantity</span><output data-f1-ordered>0.00 L</output></div>
     <div class="f1-breakdown-cell"><span data-f1-main-label>Fuel Amount</span><output data-f1-main>0.00 L</output></div>
     <div class="f1-breakdown-cell"><span>F1 Amount</span><output data-f1-amount>0.00 L</output></div>
     <div class="f1-breakdown-cell"><span>Total Amount</span><output data-f1-total>0.00 L</output></div>
 </div>
-@else
-<div class="sale-amount-summary" data-sale-amount-summary>
-    <div class="f1-breakdown-cell"><span>Ordered Amount</span><output data-sale-ordered>0.00 L</output></div>
-    <div class="f1-breakdown-cell"><span>Fuel Amount</span><output data-sale-fuel-amount>0.00 L</output></div>
-    <div class="f1-breakdown-cell"><span>Total Amount</span><output data-sale-total-amount>0.00 L</output></div>
-</div>
 @endif
 <div class="sale-line-totals @unless ($showF1)sale-line-totals-no-f1 @endunless">
-    <div class="sale-line-total-row"><span data-main-total-label>Fuel Total</span><output data-sales-main-total>0.00</output></div>
     @if ($showF1)
+        <div class="sale-line-total-row"><span data-main-total-label>Fuel Total</span><output data-sales-main-total>0.00</output></div>
         <div class="sale-line-total-row"><span>F1 Total</span><output data-sales-f1-total>0.00</output></div>
+    @else
+        <div class="sale-line-total-row sale-line-ordered-qty"><span>Ordered Quantity</span><output data-sale-ordered>0.00 L</output></div>
     @endif
     <div class="sale-line-total-row sale-line-total"><span>Line Total</span><output data-sales-line-total>0.00</output></div>
 </div>

@@ -36,58 +36,23 @@ class Phase4SecurityHardeningTest extends TestCase
         $response->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
 
-    public function test_public_registration_rejects_admin_role(): void
+    public function test_public_registration_routes_are_disabled_and_redirect_to_login(): void
     {
-        $response = $this->from('/register')->post('/register', [
-            'full_name' => 'Attacker Admin',
-            'email' => 'attacker@example.com',
-            'contact_number' => '09171234567',
-            'role' => 'admin',
-            'password' => 'Password123!',
-            'password_confirmation' => 'Password123!',
-        ]);
+        $this->get('/register')->assertRedirect('/login');
 
-        $response->assertRedirect('/register');
-        $response->assertSessionHasErrors('role');
-        $this->assertDatabaseMissing('users', ['email' => 'attacker@example.com']);
-    }
+        foreach (['admin', 'driver', 'dispatch_officer', 'inventory_officer', 'sales_officer'] as $role) {
+            $email = "blocked-{$role}@example.com";
+            $this->post('/register', [
+                'full_name' => "Blocked {$role}",
+                'email' => $email,
+                'contact_number' => '09171234567',
+                'role' => $role,
+                'password' => 'Password123!',
+                'password_confirmation' => 'Password123!',
+            ])->assertRedirect('/login');
 
-    public function test_public_registration_defaults_to_driver_when_role_omitted(): void
-    {
-        $response = $this->post('/register', [
-            'full_name' => 'New Driver Candidate',
-            'email' => 'candidate@example.com',
-            'contact_number' => '09171234567',
-            'password' => 'Password123!',
-            'password_confirmation' => 'Password123!',
-        ]);
-
-        $response->assertRedirect('/login');
-        $this->assertDatabaseHas('users', [
-            'email' => 'candidate@example.com',
-            'role' => 'driver',
-            'approval_status' => 'pending',
-            'status' => 'active',
-        ]);
-    }
-
-    public function test_public_registration_allows_operational_roles(): void
-    {
-        $response = $this->post('/register', [
-            'full_name' => 'New Dispatch Staff',
-            'email' => 'dispatch.staff@example.com',
-            'contact_number' => '09171234567',
-            'role' => 'dispatch_officer',
-            'password' => 'Password123!',
-            'password_confirmation' => 'Password123!',
-        ]);
-
-        $response->assertRedirect('/login');
-        $this->assertDatabaseHas('users', [
-            'email' => 'dispatch.staff@example.com',
-            'role' => 'dispatch_officer',
-            'approval_status' => 'pending',
-        ]);
+            $this->assertDatabaseMissing('users', ['email' => $email]);
+        }
     }
 
     public function test_login_rejects_ambiguous_names_and_requires_unique_email(): void

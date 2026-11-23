@@ -602,6 +602,10 @@
     content: "\20B1\00A0";
 }
 
+.admin-modal-sales-wide .sale-line-total-row.sale-line-ordered-qty output::before {
+    content: none;
+}
+
 /* LINE TOTAL: the final amount, dark like the modal header. */
 .admin-modal-sales-wide .sale-line-total-row.sale-line-total {
     min-height: 84px;

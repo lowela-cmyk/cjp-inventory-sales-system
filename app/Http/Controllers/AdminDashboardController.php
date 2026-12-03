@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Rules\ApprovedFuelType;
 use App\Services\DashboardService;
 use Carbon\CarbonImmutable;
+use Carbon\Constants\UnitValue;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -100,7 +101,7 @@ class AdminDashboardController extends Controller
         $today = CarbonImmutable::today();
         [$from, $to] = match ($period) {
             'today' => [$today, $today],
-            'this_week' => [$today->startOfWeek(CarbonImmutable::MONDAY), $today->endOfWeek(CarbonImmutable::SUNDAY)],
+            'this_week' => [$today->startOfWeek(UnitValue::MONDAY), $today->endOfWeek(UnitValue::SUNDAY)],
             'last_month' => [$today->subMonthNoOverflow()->startOfMonth(), $today->subMonthNoOverflow()->endOfMonth()],
             'this_year' => [$today->startOfYear(), $today->endOfYear()],
             'last_year' => [$today->subYearNoOverflow()->startOfYear(), $today->subYearNoOverflow()->endOfYear()],

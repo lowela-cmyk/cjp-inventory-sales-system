@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Audit\AuditTestCase;
@@ -71,12 +72,12 @@ class Part7RevisionsTest extends AuditTestCase
         foreach (['sales', 'driver'] as $role) {
             $this->actingAs($a[$role])->get($url)->assertForbidden();
         }
-        auth()->logout();
+        Auth::logout();
         $this->get($url)->assertRedirect(route('login'));
         // Stored on the private disk under a random name, never under public/.
         $path = (string) DB::table('hauls')->where('id', $haulId)->value('withdrawal_receipt_path');
         $this->assertMatchesRegularExpression('/^withdrawal-receipts\/[0-9a-f-]{36}\.png$/', $path);
-        Storage::disk('local')->assertExists($path);
+        $this->assertTrue(Storage::disk('local')->exists($path));
     }
 
     /**

@@ -222,7 +222,7 @@ class FormValidationTest extends TestCase
         $this->actingAs($records['salesOfficer'])
             ->from(route('sales-officer.sales'))
             ->post(route('sales-officer.sales.store'), [
-                'idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'customer_id' => $records['customerId'] ?? 1, 'sale_date' => '2026-09-04', 'payment_method' => 'cash_on_delivery',
+                'idempotency_key' => (string) Str::uuid(), 'customer_id' => $records['customerId'] ?? 1, 'sale_date' => '2026-09-04', 'payment_method' => 'cash_on_delivery',
                 'items' => [['purchase_item_id' => 999999, 'quantity_liters' => 0, 'unit_price' => -1, 'f1_percentage' => 12]],
             ])
             ->assertSessionHasErrors(['items.0.purchase_item_id', 'items.0.quantity_liters', 'items.0.unit_price', 'items.0.f1_percentage']);

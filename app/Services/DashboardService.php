@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Carbon\CarbonImmutable;
+use Carbon\Constants\UnitValue;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -805,7 +806,7 @@ class DashboardService
     private function periodStart(string $period, CarbonImmutable $date): CarbonImmutable
     {
         return match ($period) {
-            'week' => $date->startOfWeek(CarbonImmutable::MONDAY),
+            'week' => $date->startOfWeek(UnitValue::MONDAY),
             'year' => $date->startOfYear(),
             default => $date->startOfMonth(),
         };

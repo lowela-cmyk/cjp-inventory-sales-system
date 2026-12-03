@@ -168,12 +168,28 @@
             <section class="dash-section" aria-labelledby="dash-margin-title">
                 <h2 class="dash-section-title" id="dash-margin-title">Stock Out V.S Receivables Margin</h2>
                 <div class="dash-chart dash-chart-panel dash-margin-panel">
-                    @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales', 'class' => 'dash-chart-canvas-compact'])
-                    <div class="dash-notes-stack">
-                        <p class="dash-note">Inventory Variance Rate: <strong class="dash-red">{{ $margin['varianceRateLabel'] }}</strong></p>
-                        <p class="dash-note">Missing: <strong>{{ $margin['missingLabel'] }}</strong></p>
+                    <div class="dash-margin-chart">
+                        @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales', 'class' => 'dash-chart-canvas-compact'])
+                    </div>
+                    <div class="dash-margin-summary">
+                        <div class="dash-kpi dash-kpi-receivables">
+                            <span>Stock Out Value</span>
+                            <x-stat-value :value="'PHP '.number_format((float) $margin['stock_out'], 2)" />
+                        </div>
+                        <div class="dash-kpi dash-kpi-inventory">
+                            <span>Receivables Collected</span>
+                            <x-stat-value :value="'PHP '.number_format((float) $margin['receivables'], 2)" />
+                        </div>
+                        <div class="dash-kpi dash-kpi-operational">
+                            <span>Inventory Variance Rate:</span>
+                            <strong>{{ $margin['varianceRateLabel'] }}</strong>
+                        </div>
+                        <div class="dash-kpi dash-kpi-supporting">
+                            <span>Missing:</span>
+                            <x-stat-value :value="$margin['missingLabel']" />
+                        </div>
                         @if ($margin['historicalVarianceLabel'] ?? null)
-                            <p class="dash-note" data-historical-variance>Historical reconciliation variance: <strong>{{ $margin['historicalVarianceLabel'] }}</strong> <span style="opacity:.75">(documented rounding in imported source stock-outs; not counted as Missing)</span></p>
+                            <p class="dash-note dash-margin-historical" data-historical-variance>Historical reconciliation variance: <strong>{{ $margin['historicalVarianceLabel'] }}</strong> <span style="opacity:.75">(documented rounding in imported source stock-outs; not counted as Missing)</span></p>
                         @endif
                     </div>
                 </div>

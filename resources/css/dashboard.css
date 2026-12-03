@@ -288,7 +288,8 @@
 }
 
 @media (max-width: 1023px) {
-    .dash-revenue-row {
+    .dash-revenue-row,
+    .dash-revenue-row .dash-margin-panel {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -323,8 +324,26 @@
 }
 
 .dash-revenue-row .dash-margin-panel {
-    width: min(100%, 540px);
-    grid-template-rows: auto auto;
+    width: 100%;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    gap: 20px;
+}
+
+.dash-margin-chart {
+    min-width: 0;
+}
+
+.dash-margin-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+}
+
+.dash-margin-historical {
+    grid-column: 1 / -1;
 }
 
 .dash-revenue-row .dash-chart-canvas-compact {

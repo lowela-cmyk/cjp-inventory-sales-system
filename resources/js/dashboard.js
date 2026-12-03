@@ -82,14 +82,21 @@ const renderChart = (canvas) => {
 
     const format = formatters[config.format] || formatters.count;
     const isPie = config.type === 'pie';
+    const isCompactComparison = !isPie && !config.stacked && (config.labels?.length ?? 0) <= 2;
 
     new Chart(canvas, {
         type: config.type || 'bar',
         data: {
             labels: config.labels || [],
-            // Wide, square bars as on the mockup.
             // Pie slices meet without white separators (Part 10 mockup); a 0% slice then leaves no line behind.
-            datasets: (config.datasets || []).map((dataset) => ({ borderRadius: 0, barPercentage: 0.82, categoryPercentage: 0.9, ...dataset, ...(isPie ? { borderWidth: 0 } : {}) })),
+            datasets: (config.datasets || []).map((dataset) => ({
+                borderRadius: isCompactComparison ? 6 : 0,
+                barPercentage: 0.82,
+                categoryPercentage: 0.9,
+                ...(isCompactComparison ? { maxBarThickness: 120 } : {}),
+                ...dataset,
+                ...(isPie ? { borderWidth: 0 } : {}),
+            })),
         },
         options: {
             responsive: true,

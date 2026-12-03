@@ -18,7 +18,9 @@ class Part29Items1And2Test extends AuditTestCase
             ->assertSee('Expected Sales Revenue')
             ->assertSee('Stock Out V.S Receivables Margin')
             ->assertSee('dash-revenue-row')
-            ->assertSee('dash-chart-canvas dash-chart-canvas-tall');
+            ->assertSee('dash-chart-canvas dash-chart-canvas-tall')
+            ->assertSee('dash-margin-panel')
+            ->assertSee('dash-chart-canvas-compact');
 
         $css = File::get(resource_path('css/dashboard.css'));
         $this->assertMatchesRegularExpression('/\.dash-revenue-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s', $css);

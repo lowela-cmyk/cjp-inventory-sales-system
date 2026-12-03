@@ -322,6 +322,16 @@
     min-height: 400px;
 }
 
+.dash-revenue-row .dash-margin-panel {
+    width: min(100%, 540px);
+    grid-template-rows: auto auto;
+}
+
+.dash-revenue-row .dash-chart-canvas-compact {
+    height: 250px;
+    min-height: 250px;
+}
+
 /* Export (charts + AI insights as a PDF) sits above the sections like the other modules' Export button. */
 .dash-actions {
     display: flex;

@@ -167,8 +167,8 @@
 
             <section class="dash-section" aria-labelledby="dash-margin-title">
                 <h2 class="dash-section-title" id="dash-margin-title">Stock Out V.S Receivables Margin</h2>
-                <div class="dash-chart dash-chart-panel">
-                    @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales', 'class' => 'dash-chart-canvas-tall'])
+                <div class="dash-chart dash-chart-panel dash-margin-panel">
+                    @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales', 'class' => 'dash-chart-canvas-compact'])
                     <div class="dash-notes-stack">
                         <p class="dash-note">Inventory Variance Rate: <strong class="dash-red">{{ $margin['varianceRateLabel'] }}</strong></p>
                         <p class="dash-note">Missing: <strong>{{ $margin['missingLabel'] }}</strong></p>

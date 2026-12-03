@@ -79,8 +79,7 @@ class DashboardServiceTest extends TestCase
         $this->assertSame(['Premium', 'Unleaded', 'Diesel', 'F1'], $inventory['stockChart']['labels']);
         $this->assertSame(['#C0634E', '#8BA284', '#C78E45', '#5F6468'], $inventory['stockChart']['datasets'][0]['backgroundColor']);
         $this->assertSame([1, 1, 1], $inventory['liftingChart']['datasets'][0]['data']);
-        $this->assertSame(['Completed', 'Uncompleted'], $inventory['purchasedChart']['labels']);
-        $this->assertSame(['68.6%', '31.4%'], $inventory['purchasedChart']['sliceLabels']);
+        $this->assertArrayNotHasKey('purchasedChart', $inventory);
         // Axes as on the mockup.
         $this->assertSame('ticks', $inventory['stockChart']['yAxis']);
         $this->assertSame('none', $inventory['liftingChart']['yAxis']);
@@ -359,7 +358,7 @@ class DashboardServiceTest extends TestCase
         $this->assertSame(0.0, $data['inventory']['totals']['stock_liters']);
         $this->assertSame(0.0, $data['inventory']['totals']['stock_out_rate']);
         $this->assertTrue($data['inventory']['stockChart']['empty']);
-        $this->assertTrue($data['inventory']['purchasedChart']['empty']);
+        $this->assertArrayNotHasKey('purchasedChart', $data['inventory']);
         $this->assertTrue($data['revenue']['series']['month']['empty']);
         $this->assertNull($data['revenue']['series']['month']['increaseRate']);
         $this->assertSame(0.0, $data['revenue']['margin']['variance_rate']);

@@ -106,8 +106,6 @@ class DashboardService
      * - Expected Stock Out Rate: liters promised to undelivered orders (Standard and Depot to Client) from those
      *   purchases / their stock x 100.
      * - Fuel Lifting Status: purchase lines Unlifted (0 lifted), Partially Lifted, Lifted (lifted >= ordered).
-     * - Purchased vs Stock In: Completed = liters that left the depot (lifted or delivered directly); Uncompleted =
-     *   liters still at the depot.
      * - Stock levels: the Remaining of the active stock-ins per fuel (as the Stock-In tab).
      *
      * @param  array<string, mixed>  $filters
@@ -226,15 +224,6 @@ class DashboardService
                 'data' => $liftCounts,
                 'backgroundColor' => [self::RED, self::ORANGE, self::GREEN],
             ]], yAxis: 'none'),
-            // Part 10 wireframe: "Completed 68.8%" / "Uncompleted 31.3%" written beside the slices, no legend.
-            'purchasedChart' => $this->chart('pie', 'liters', ['Completed', 'Uncompleted'], [[
-                'label' => 'Purchased',
-                'data' => [$completed, $uncompleted],
-                'backgroundColor' => [self::GREEN, self::ORANGE],
-            ]], extra: ['sliceLabels' => $purchased > 0 ? [
-                number_format($completedPercent, 1).'%',
-                number_format(100 - $completedPercent, 1).'%',
-            ] : []]),
         ];
     }
 

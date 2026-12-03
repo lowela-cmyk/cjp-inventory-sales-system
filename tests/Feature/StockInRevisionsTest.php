@@ -185,7 +185,7 @@ class StockInRevisionsTest extends AuditTestCase
         $this->assertSame(25000.0, $inventory['totals']['stock_liters']);
         $this->assertSame(['Premium' => 20000.0, 'Unleaded' => 0.0, 'Diesel' => 5000.0, 'F1' => 0.0], $inventory['totals']['stock_by_fuel']);
         $this->assertSame([5000.0, 20000.0, 0.0], [$inventory['totals']['reserved_liters'], $inventory['totals']['available_liters'], $inventory['totals']['delivered_liters']]);
-        $this->assertSame(['Completed', 'Uncompleted'], $inventory['purchasedChart']['labels']);
+        $this->assertArrayNotHasKey('purchasedChart', $inventory);
         $this->assertSame('25,000 L', $this->cards($a['inventory'])['Total Inventory']);
     }
 

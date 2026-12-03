@@ -122,9 +122,16 @@
                         </div>
                     </div>
                     <div class="dash-chart-block">
-                        <h3 class="dash-chart-title">Purchased V.S Stock In</h3>
+                        <h3 class="dash-chart-title">Stock Out V.S Receivables Margin</h3>
                         <div class="dash-chart">
-                            @include('admin.partials.dashboard-chart', ['chart' => $inventory['purchasedChart'], 'label' => 'Purchased liters completed versus uncompleted'])
+                            @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales'])
+                            <div class="dash-notes-stack">
+                                <p class="dash-note">Inventory Variance Rate: <strong class="dash-red">{{ $margin['varianceRateLabel'] }}</strong></p>
+                                <p class="dash-note">Missing: <strong>{{ $margin['missingLabel'] }}</strong></p>
+                                @if ($margin['historicalVarianceLabel'] ?? null)
+                                    <p class="dash-note" data-historical-variance>Historical reconciliation variance: <strong>{{ $margin['historicalVarianceLabel'] }}</strong> <span style="opacity:.75">(documented rounding in imported source stock-outs; not counted as Missing)</span></p>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -149,7 +156,7 @@
 
         {{-- Part 26 #1: the Purchase Reports chart (purchase transactions per month) was removed. --}}
 
-        {{-- Expected Sales Revenue | Stock Out V.S Receivables Margin --}}
+        {{-- Expected Sales Revenue --}}
         <div class="dash-revenue-row">
             <section class="dash-section" aria-labelledby="dash-revenue-title">
                 <h2 class="dash-section-title" id="dash-revenue-title">Expected Sales Revenue</h2>
@@ -161,36 +168,6 @@
                     <div class="dash-chart-footer">
                         <p class="dash-note">Increase Rate: <strong data-revenue-increase>{{ $revenue['series']['month']['increaseRateLabel'] }}</strong></p>
 
-                    </div>
-                </div>
-            </section>
-
-            <section class="dash-section" aria-labelledby="dash-margin-title">
-                <h2 class="dash-section-title" id="dash-margin-title">Stock Out V.S Receivables Margin</h2>
-                <div class="dash-chart dash-chart-panel dash-margin-panel">
-                    <div class="dash-margin-chart">
-                        @include('admin.partials.dashboard-chart', ['chart' => $margin['chart'], 'label' => 'Stock out value versus receivables of delivered sales', 'class' => 'dash-chart-canvas-compact'])
-                    </div>
-                    <div class="dash-margin-summary">
-                        <div class="dash-kpi dash-kpi-receivables">
-                            <span>Stock Out Value</span>
-                            <x-stat-value :value="'PHP '.number_format((float) $margin['stock_out'], 2)" />
-                        </div>
-                        <div class="dash-kpi dash-kpi-inventory">
-                            <span>Receivables Collected</span>
-                            <x-stat-value :value="'PHP '.number_format((float) $margin['receivables'], 2)" />
-                        </div>
-                        <div class="dash-kpi dash-kpi-operational">
-                            <span>Inventory Variance Rate:</span>
-                            <strong>{{ $margin['varianceRateLabel'] }}</strong>
-                        </div>
-                        <div class="dash-kpi dash-kpi-supporting">
-                            <span>Missing:</span>
-                            <x-stat-value :value="$margin['missingLabel']" />
-                        </div>
-                        @if ($margin['historicalVarianceLabel'] ?? null)
-                            <p class="dash-note dash-margin-historical" data-historical-variance>Historical reconciliation variance: <strong>{{ $margin['historicalVarianceLabel'] }}</strong> <span style="opacity:.75">(documented rounding in imported source stock-outs; not counted as Missing)</span></p>
-                        @endif
                     </div>
                 </div>
             </section>

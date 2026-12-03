@@ -344,10 +344,10 @@ class Part26SystemFixesTest extends AuditTestCase
     {
         $a = $this->actors();
         $html = $this->actingAs($a['admin'])->get(route('admin.dashboard'))->assertOk()->getContent();
-        foreach (['Inventory Reconciliation', 'Purchase Reports', 'purchase-report-title', 'data-inventory-reconciliation', 'Number of purchase transactions per month'] as $gone) {
+        foreach (['Inventory Reconciliation', 'Purchase Reports', 'Purchased V.S Stock In', 'purchase-report-title', 'data-inventory-reconciliation', 'Number of purchase transactions per month'] as $gone) {
             $this->assertStringNotContainsString($gone, $html, $gone.' should be gone');
         }
-        foreach (['Current Stock By Fuel Type (Stock Levels)', 'Fuel Lifting Status', 'Purchased V.S Stock In', 'Garage Tanks', 'Expected Sales Revenue', 'Stock Out V.S Receivables Margin', 'Fuel Sold', 'Payment Status (Customers)', 'Peak Demands', 'data-dashboard-export'] as $kept) {
+        foreach (['Current Stock By Fuel Type (Stock Levels)', 'Fuel Lifting Status', 'Garage Tanks', 'Expected Sales Revenue', 'Stock Out V.S Receivables Margin', 'Fuel Sold', 'Payment Status (Customers)', 'Peak Demands', 'data-dashboard-export'] as $kept) {
             $this->assertStringContainsString($kept, $html, $kept.' should stay');
         }
     }

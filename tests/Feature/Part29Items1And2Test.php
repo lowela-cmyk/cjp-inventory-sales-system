@@ -9,22 +9,40 @@ use Tests\Feature\Audit\AuditTestCase;
 
 class Part29Items1And2Test extends AuditTestCase
 {
-    public function test_dashboard_expected_sales_revenue_and_margin_use_full_width_tall_rows(): void
+    public function test_dashboard_moves_margin_into_inventory_row_and_keeps_revenue_tall_row(): void
     {
         $a = $this->actors();
 
-        $this->actingAs($a['admin'])->get(route('admin.dashboard'))
-            ->assertOk()
+        $response = $this->actingAs($a['admin'])->get(route('admin.dashboard'))->assertOk();
+        $response
             ->assertSee('Expected Sales Revenue')
             ->assertSee('Stock Out V.S Receivables Margin')
+            ->assertDontSee('Purchased V.S Stock In')
+            ->assertDontSee('Stock Out Value')
+            ->assertDontSee('Receivables Collected')
+            ->assertDontSee('dash-margin-panel')
+            ->assertDontSee('dash-chart-canvas-compact')
             ->assertSee('dash-revenue-row')
-            ->assertSee('dash-chart-canvas dash-chart-canvas-tall')
-            ->assertSee('dash-margin-panel')
-            ->assertSee('dash-chart-canvas-compact');
+            ->assertSee('dash-chart-canvas dash-chart-canvas-tall');
+
+        $html = $response->getContent();
+        $invStart = strpos($html, '<div class="dash-charts dash-charts-3">');
+        $invEnd = strpos($html, 'id="dash-revenue-title"');
+        $this->assertNotFalse($invStart);
+        $this->assertNotFalse($invEnd);
+        $invRow = substr($html, $invStart, $invEnd - $invStart);
+
+        $this->assertStringContainsString('Current Stock By Fuel Type (Stock Levels)', $invRow);
+        $this->assertStringContainsString('Fuel Lifting Status', $invRow);
+        $this->assertStringContainsString('Stock Out V.S Receivables Margin', $invRow);
+        $this->assertStringContainsString('<p class="dash-note">Inventory Variance Rate:', $invRow);
+        $this->assertStringContainsString('<p class="dash-note">Missing:', $invRow);
 
         $css = File::get(resource_path('css/dashboard.css'));
         $this->assertMatchesRegularExpression('/\.dash-revenue-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s', $css);
         $this->assertStringContainsString('min-height: 400px;', $css);
+        $this->assertStringNotContainsString('.dash-margin-panel', $css);
+        $this->assertStringNotContainsString('.dash-chart-canvas-compact', $css);
 
         $js = File::get(resource_path('js/dashboard.js'));
         $this->assertStringContainsString('pointRadius: 4', $js);

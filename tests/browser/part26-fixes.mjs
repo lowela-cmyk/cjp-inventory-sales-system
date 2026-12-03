@@ -71,8 +71,8 @@ try {
     await check('#1 Dashboard: the two circled charts are gone, the rest stays', async () => {
         await page.goto(`${base}/admin/dashboard`, { waitUntil: 'networkidle' });
         const html = await page.content();
-        const gone = ['Inventory Reconciliation', 'Purchase Reports'].filter((t) => html.includes(t));
-        const kept = ['Current Stock By Fuel Type', 'Fuel Lifting Status', 'Purchased V.S Stock In', 'Garage Tanks', 'Expected Sales Revenue', 'Stock Out V.S Receivables Margin', 'Fuel Sold', 'Peak Demands']
+        const gone = ['Inventory Reconciliation', 'Purchase Reports', 'Purchased V.S Stock In'].filter((t) => html.includes(t));
+        const kept = ['Current Stock By Fuel Type', 'Fuel Lifting Status', 'Garage Tanks', 'Expected Sales Revenue', 'Stock Out V.S Receivables Margin', 'Fuel Sold', 'Peak Demands']
             .filter((t) => !html.includes(t));
         const canvases = await page.locator('.dash canvas').count();
         // Space between the Current Inventory section and the next one (no empty block left where the charts were).

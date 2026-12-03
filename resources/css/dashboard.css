@@ -288,8 +288,7 @@
 }
 
 @media (max-width: 1023px) {
-    .dash-revenue-row,
-    .dash-revenue-row .dash-margin-panel {
+    .dash-revenue-row {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -321,34 +320,6 @@
 .dash-revenue-row .dash-chart-canvas-tall {
     height: 400px;
     min-height: 400px;
-}
-
-.dash-revenue-row .dash-margin-panel {
-    width: 100%;
-    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
-    grid-template-rows: auto;
-    align-items: center;
-    gap: 20px;
-}
-
-.dash-margin-chart {
-    min-width: 0;
-}
-
-.dash-margin-summary {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    min-width: 0;
-}
-
-.dash-margin-historical {
-    grid-column: 1 / -1;
-}
-
-.dash-revenue-row .dash-chart-canvas-compact {
-    height: 250px;
-    min-height: 250px;
 }
 
 /* Export (charts + AI insights as a PDF) sits above the sections like the other modules' Export button. */

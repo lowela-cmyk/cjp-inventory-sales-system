@@ -148,8 +148,8 @@ document.querySelectorAll('[data-dashboard-revenue]').forEach((root) => {
         const chartData = {
             labels: data.labels,
             datasets: [
-                { label: 'Actual Sales', data: data.actual, borderColor: RED, backgroundColor: RED, borderWidth: 2, pointRadius: 3, tension: 0, spanGaps: false },
-                { label: 'Estimated Sales', data: data.expected, borderColor: GREEN, backgroundColor: GREEN, borderWidth: 2, pointRadius: 3, tension: 0 },
+                { label: 'Actual Sales', data: data.actual, borderColor: RED, backgroundColor: RED, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6, tension: 0, spanGaps: false },
+                { label: 'Estimated Sales', data: data.expected, borderColor: GREEN, backgroundColor: GREEN, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6, tension: 0 },
             ],
         };
 
@@ -165,14 +165,15 @@ document.querySelectorAll('[data-dashboard-revenue]').forEach((root) => {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: { padding: { top: 8, right: 12, bottom: 4, left: 4 } },
                 plugins: {
                     // "● Actual ● Expected" above the chart (mockup).
-                    legend: { position: 'top', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 6, boxHeight: 6, font: { size: 10 } } },
+                    legend: { position: 'top', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, padding: 14, font: { size: 12, weight: '600' } } },
                     tooltip: { callbacks: { label: (context) => `${context.dataset.label}: ${formatters.money(context.raw)}` } },
                 },
                 scales: {
-                    x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-                    y: yScale('ticks', 'money'),
+                    x: { grid: { display: false }, ticks: { font: { size: 12 }, autoSkipPadding: 12 } },
+                    y: { ...yScale('ticks', 'money'), ticks: { display: true, callback: tickFormat('money'), font: { size: 12 } } },
                 },
             },
         });

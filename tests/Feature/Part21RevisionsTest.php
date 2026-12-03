@@ -57,9 +57,11 @@ class Part21RevisionsTest extends AuditTestCase
             $this->assertStringContainsString('<th>Delivery Status</th>', $html);
             $this->assertStringContainsString('Delivery status is updated with the Delivery Status dropdown above or by the assigned driver.', $html);
 
-            // The old endpoint is gone, and the driver endpoint refuses them.
+            // The old sales endpoint is gone, and Dispatch/Admin deliveries stay restricted from Sales Officer.
             $this->actingAs($user)->patch('/'.$prefix.'/sales/'.$saleId.'/delivery-status', ['delivery_status' => 'delivered'])->assertNotFound();
-            $this->actingAs($user)->patch(route('driver.fuel-lifting.deliveries.status', $saleId), ['delivery_status' => 'delivered'])->assertForbidden();
+            if ($user->role === 'sales_officer') {
+                $this->actingAs($user)->patch(route('dispatch.fuel-lifting.deliveries.status', $saleId), ['delivery_status' => 'delivered'])->assertForbidden();
+            }
         }
 
         $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'pending', 'delivery_status_updated_by' => null]);
@@ -93,62 +95,60 @@ class Part21RevisionsTest extends AuditTestCase
         $this->assertSame(10000.0, $this->remaining($diesel));
     }
 
-    public function test_only_the_assigned_driver_updates_a_delivery_and_it_persists(): void
+    public function test_only_dispatch_or_admin_updates_a_delivery_on_the_deliveries_tab_and_it_persists(): void
     {
         $a = $this->actors();
         $saleId = $this->garageOrder($a);
-        $otherDriver = User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved']);
-        $url = route('driver.fuel-lifting.deliveries.status', $saleId);
+        $url = route('dispatch.fuel-lifting.deliveries.status', $saleId);
 
-        // Another driver neither sees the order nor can touch it.
-        $this->assertSame([], collect($this->actingAs($otherDriver)->get(route('driver.fuel-lifting.deliveries'))->assertOk()->viewData('deliveryRows'))->all());
-        $this->actingAs($otherDriver)->patch($url, ['delivery_status' => 'delivered'])->assertForbidden();
-        foreach (['inventory', 'dispatch', 'sales', 'admin'] as $role) {
+        // Inventory, Sales and retired Driver role cannot access Dispatch delivery updates.
+        foreach (['inventory', 'sales', 'driver'] as $role) {
             $this->actingAs($a[$role])->patch($url, ['delivery_status' => 'delivered'])->assertForbidden();
         }
         $this->post(route('logout'));
         $this->patch($url, ['delivery_status' => 'delivered'])->assertRedirect(route('login'));
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.deliveries.status', 999999), ['delivery_status' => 'delivered'])->assertNotFound();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.deliveries.status', 999999), ['delivery_status' => 'delivered'])->assertNotFound();
         $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'pending']);
 
-        // The assigned driver: the tab lists the order with its action, and each step is saved.
-        $page = $this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->assertOk();
-        $page->assertSee('data-tab-target="deliveries"', false)->assertSee('Update Delivery');
+        // Dispatch Deliveries tab lists the order with its assigned driver and Update Delivery action.
+        $page = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->assertOk();
+        $page->assertSee('data-tab-target="deliveries"', false)->assertSee('Update Delivery')->assertSee($a['driver']->name);
         $row = collect($page->viewData('deliveryRows'))->firstWhere('id', $saleId);
         $this->assertSame(['pending', ['out_for_delivery', 'delivered'], true], [$row['delivery_status'], $row['delivery_update']['options'], $row['delivery_update']['available']]);
 
-        $this->actingAs($a['driver'])->from(route('driver.fuel-lifting.deliveries'))->patch($url, ['delivery_status' => 'out_for_delivery', 'idempotency_key' => (string) Str::uuid()])
-            ->assertSessionHasNoErrors()->assertRedirect(route('driver.fuel-lifting.deliveries'));
-        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'out_for_delivery', 'delivery_status_updated_by' => $a['driver']->id, 'updated_by' => $a['driver']->id]);
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting.deliveries'))->patch($url, ['delivery_status' => 'out_for_delivery', 'idempotency_key' => (string) Str::uuid()])
+            ->assertSessionHasNoErrors()->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
+        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'out_for_delivery', 'delivery_status_updated_by' => $a['dispatch']->id, 'updated_by' => $a['dispatch']->id]);
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
 
-        $this->actingAs($a['driver'])->patch($url, ['delivery_status' => 'delivered'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch($url, ['delivery_status' => 'delivered'])->assertSessionHasNoErrors();
         $sale = DB::table('sales')->where('id', $saleId)->first();
-        $this->assertSame(['delivered', (int) $a['driver']->id], [$sale->delivery_status, (int) $sale->delivery_status_updated_by]);
+        $this->assertSame(['delivered', (int) $a['dispatch']->id], [$sale->delivery_status, (int) $sale->delivery_status_updated_by]);
         $this->assertNotNull($sale->delivered_at);
-        // Stock Out happened once, as it did when Sales pressed Update Delivery.
+        // Stock Out happened once.
         $this->assertEquals(1000, DB::table('stock_outs')->where('sale_id', $saleId)->where('status', 'released')->sum('quantity_liters'));
 
-        // Delivered is final for the driver too, and Sales / Admin read the same status.
-        $this->actingAs($a['driver'])->from(route('driver.fuel-lifting.deliveries'))->patch($url, ['delivery_status' => 'pending'])
+        // Delivered is final on Dispatch too, and Sales / Admin read the same status.
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting.deliveries'))->patch($url, ['delivery_status' => 'pending'])
             ->assertSessionHasErrors(['delivery_status' => 'A delivered sale cannot be moved back because its inventory was already released.']);
-        $this->assertFalse(collect($this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId)['delivery_update']['available']);
+        $this->assertFalse(collect($this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId)['delivery_update']['available']);
         foreach ([[$a['sales'], 'sales-officer.sales'], [$a['admin'], 'admin.sales']] as [$user, $route]) {
             $salesRow = collect($this->actingAs($user)->get(route($route))->viewData('sales')->items())->firstWhere('id', $saleId);
             $this->assertSame('delivered', $salesRow['delivery_status']);
-            $this->assertStringContainsString($a['driver']->name, $salesRow['delivery_last_update']);
+            $this->assertStringContainsString($a['dispatch']->name, $salesRow['delivery_last_update']);
         }
     }
 
-    public function test_admin_opening_the_driver_page_gets_no_deliveries_and_no_action(): void
+    public function test_admin_can_also_manage_deliveries_from_admin_fuel_lifting_deliveries_tab(): void
     {
         $a = $this->actors();
-        $this->garageOrder($a);
+        $saleId = $this->garageOrder($a);
 
-        // Admin may open every role's pages (role middleware); the delivery data and action stay with the driver.
-        $page = $this->actingAs($a['admin'])->get(route('driver.fuel-lifting.deliveries'))->assertOk();
-        $this->assertSame([], collect($page->viewData('deliveryRows'))->all());
-        $page->assertSee('No Deliveries Assigned')->assertDontSee('btn-delivery-update', false);
+        $page = $this->actingAs($a['admin'])->get(route('admin.fuel-lifting.deliveries'))->assertOk();
+        $page->assertSee('Update Delivery')->assertSee($a['driver']->name);
+        $this->actingAs($a['admin'])->patch(route('admin.fuel-lifting.deliveries.status', $saleId), ['delivery_status' => 'delivered'])
+            ->assertRedirect(route('admin.fuel-lifting.deliveries'));
+        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'delivered', 'delivery_status_updated_by' => $a['admin']->id]);
     }
 
     public function test_a_lift_marked_lifted_still_delivers_its_orders_automatically(): void
@@ -159,22 +159,22 @@ class Part21RevisionsTest extends AuditTestCase
         $saleId = $this->lastSaleId();
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 2000, 'atl_number' => 'ATL-21']], [$saleId])->assertSessionHasNoErrors();
         $haulId = $this->lastHaulId();
-        $status = fn (string $next): TestResponse => $this->actingAs($a['driver'])
-            ->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => $next]);
+        $status = fn (string $next): TestResponse => $this->actingAs($a['dispatch'])
+            ->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => $next]);
 
-        // The lift's driver is the order's assigned driver: it is on their Deliveries tab.
-        $row = collect($this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
+        // Dispatch Deliveries tab shows the assigned driver's order and allows Out for Delivery while scheduled.
+        $row = collect($this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
         $this->assertSame(['pending', ['out_for_delivery']], [$row['delivery_status'], $row['delivery_update']['options']]);
 
         $status('in_transit')->assertSessionHasNoErrors();
         $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'pending']);
         $status('lifted')->assertSessionHasNoErrors();
 
-        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'delivered', 'delivery_status_updated_by' => $a['driver']->id]);
+        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'delivered', 'delivery_status_updated_by' => $a['dispatch']->id]);
         $this->assertEquals(2000, DB::table('stock_outs')->where('sale_id', $saleId)->sum('quantity_liters'));
         $this->assertSame(18000.0, $this->remaining($premium));
 
-        // Dispatch completing a lift (their own workflow) delivers too, as before.
+        // Dispatch completing a lift delivers too, as before.
         $this->recordOrder($a, ['purchase_item_id' => $premium, 'quantity_liters' => 1000, 'unit_price' => 70], ['delivery_type' => 'depot_to_client'])->assertSessionHasNoErrors();
         $second = $this->lastSaleId();
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 1000, 'atl_number' => 'ATL-22']], [$second])->assertSessionHasNoErrors();

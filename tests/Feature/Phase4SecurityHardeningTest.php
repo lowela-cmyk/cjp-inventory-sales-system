@@ -62,7 +62,7 @@ class Phase4SecurityHardeningTest extends TestCase
             'name' => 'Duplicate Name',
             'email' => 'unique1@example.com',
             'password' => Hash::make('Password123!'),
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'approval_status' => 'approved',
         ]);
@@ -71,7 +71,7 @@ class Phase4SecurityHardeningTest extends TestCase
             'name' => 'Duplicate Name',
             'email' => 'unique2@example.com',
             'password' => Hash::make('Password123!'),
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'approval_status' => 'approved',
         ]);
@@ -92,7 +92,7 @@ class Phase4SecurityHardeningTest extends TestCase
             'password' => 'Password123!',
         ]);
 
-        $successResponse->assertRedirect(route('driver.fuel-lifting'));
+        $successResponse->assertRedirect(route('dispatch.fuel-lifting'));
         $this->assertAuthenticatedAs($user1);
     }
 
@@ -197,14 +197,14 @@ class Phase4SecurityHardeningTest extends TestCase
         $guestResponse = $this->get('/withdrawal-receipts/'.$haulId);
         $guestResponse->assertRedirect('/login');
 
-        // 2. Another driver -> 404 (Part 11: a driver may view only the receipts of their own lifts); sales -> 403
+        // 2. Retired driver role -> 403; sales -> 403
         $driver = User::factory()->create([
             'role' => 'driver',
             'status' => 'active',
             'approval_status' => 'approved',
         ]);
         $driverResponse = $this->actingAs($driver)->get('/withdrawal-receipts/'.$haulId);
-        $driverResponse->assertNotFound();
+        $driverResponse->assertForbidden();
 
         $salesOfficer = User::factory()->create([
             'role' => 'sales_officer',

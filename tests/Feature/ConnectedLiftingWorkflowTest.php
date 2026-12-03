@@ -72,13 +72,13 @@ class ConnectedLiftingWorkflowTest extends TestCase
         $this->assertSame(2, DB::table('purchases')->where('workflow_status', 'scheduled')->count());
 
         $haulCodes = DB::table('hauls')->orderBy('id')->pluck('haul_code')->all();
-        $driverPage = $this->actingAs($records['driver'])->get(route('driver.fuel-lifting'));
+        $dispatchPage = $this->actingAs($records['dispatch'])->get(route('dispatch.fuel-lifting'));
 
-        $driverPage->assertOk()
+        $dispatchPage->assertOk()
             ->assertSee($haulCodes[0])
             ->assertSee($haulCodes[1])
-            ->assertSee('driver-overview-card', false);
-        $this->assertSame(2, substr_count($driverPage->getContent(), 'Upload Withdrawal Receipt'));
+            ->assertSee('Withdrawal receipts');
+        $this->actingAs($records['driver'])->get('/driver/fuel-lifting')->assertRedirect(route('login'));
     }
 
     public function test_active_lift_reserves_truck_until_cancelled_and_dropdown_only_lists_available_fleet(): void
@@ -303,7 +303,7 @@ class ConnectedLiftingWorkflowTest extends TestCase
             'scheduled_at' => '2026-09-19 08:00:00',
         ])->assertRedirect();
 
-        $this->actingAs($records['driver'])->get(route('driver.fuel-lifting'))
+        $this->actingAs($records['dispatch'])->get(route('dispatch.fuel-lifting'))
             ->assertOk()
             ->assertSee('Southern Terminal')
             ->assertSee('Official Depot Road')

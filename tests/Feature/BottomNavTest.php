@@ -51,7 +51,6 @@ class BottomNavTest extends TestCase
             'inventory_officer' => [route('inventory-officer.inventory'), ['Inventory', 'Ledger', 'Alerts']],
             'sales_officer' => [route('sales-officer.sales'), ['Sales', 'Alerts']],
             'dispatch_officer' => [route('dispatch.fuel-lifting'), ['Lifting', 'Ledger', 'Alerts']],
-            'driver' => [route('driver.fuel-lifting'), ['Lifting']],
         ];
 
         foreach ($cases as $role => [$url, $labels]) {

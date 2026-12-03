@@ -29,7 +29,7 @@ class ModuleActivityService
             'tables' => ['purchase_items', 'hauls'],
         ],
         'fuel-lifting' => [
-            'routes' => ['admin.fuel-lifting', 'admin.fuel-lifting.*', 'dispatch.fuel-lifting', 'dispatch.fuel-lifting.*', 'driver.fuel-lifting', 'driver.fuel-lifting.*'],
+            'routes' => ['admin.fuel-lifting', 'admin.fuel-lifting.*', 'dispatch.fuel-lifting', 'dispatch.fuel-lifting.*'],
             'tables' => ['lifting_schedules', 'hauls', 'trucks'],
         ],
         'sales' => [
@@ -40,10 +40,6 @@ class ModuleActivityService
             'routes' => ['admin.alerts', 'inventory-officer.alerts', 'sales-officer.alerts', 'dispatch.alerts'],
             'tables' => ['alerts'],
         ],
-        'account-requests' => [
-            'routes' => ['admin.account-requests'],
-            'tables' => ['users'],
-        ],
         'user-management' => [
             'routes' => ['admin.user-management'],
             'tables' => ['users', 'driver_profiles', 'customers'],
@@ -52,11 +48,10 @@ class ModuleActivityService
 
     /** Sidebar modules each role can open. */
     public const ROLE_MODULES = [
-        'admin' => ['inventory', 'ledger', 'fuel-lifting', 'sales', 'alerts', 'account-requests', 'user-management'],
+        'admin' => ['inventory', 'ledger', 'fuel-lifting', 'sales', 'alerts', 'user-management'],
         'inventory_officer' => ['inventory', 'ledger', 'alerts'],
         'sales_officer' => ['sales', 'alerts'],
         'dispatch_officer' => ['ledger', 'fuel-lifting', 'alerts'],
-        'driver' => ['fuel-lifting'],
     ];
 
     /** Alert types each role sees (matches the role alert pages). */
@@ -189,14 +184,10 @@ class ModuleActivityService
     private function scope(User $user, string $module, string $table): array
     {
         return match (true) {
-            // Drivers only see their own lifts.
-            $user->role === 'driver' && in_array($table, ['hauls', 'lifting_schedules'], true) => [' WHERE driver_user_id = ?', [$user->getKey()]],
-            $user->role === 'driver' && $table === 'trucks' => [' WHERE 1 = 0', []],
             $table === 'alerts' && isset(self::ROLE_ALERT_TYPES[$user->role]) => [
                 ' WHERE type IN ('.implode(', ', array_fill(0, count(self::ROLE_ALERT_TYPES[$user->role]), '?')).')',
                 self::ROLE_ALERT_TYPES[$user->role],
             ],
-            $module === 'account-requests' => [" WHERE approval_status = 'pending'", []],
             default => ['', []],
         };
     }

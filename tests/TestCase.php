@@ -97,23 +97,13 @@ abstract class TestCase extends BaseTestCase
     protected function driverDelivery(int $saleId, array $data = ['delivery_status' => 'delivered']): TestResponse
     {
         $previous = auth()->user();
-        $driverId = DB::table('sales')->where('id', $saleId)->value('delivery_driver_user_id')
-            ?? DB::table('haul_allocations')
-                ->join('hauls', 'hauls.id', '=', 'haul_allocations.haul_id')
-                ->where('haul_allocations.sale_id', $saleId)
-                ->where('haul_allocations.destination_type', 'customer')
-                ->where('haul_allocations.status', '!=', 'cancelled')
-                ->where('hauls.status', '!=', 'cancelled')
-                ->whereNull('hauls.deleted_at')
-                ->value('hauls.driver_user_id');
-        if (! $driverId) {
-            $driverId = \App\Models\User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved'])->id;
-            DB::table('sales')->where('id', $saleId)->update(['delivery_driver_user_id' => $driverId]);
-        }
+        $actor = \App\Models\User::query()->where('role', 'dispatch_officer')->where('status', 'active')->where('approval_status', 'approved')->first()
+            ?? \App\Models\User::factory()->create(['role' => 'dispatch_officer', 'status' => 'active', 'approval_status' => 'approved']);
+        $routePrefix = 'dispatch.fuel-lifting';
 
-        $response = $this->actingAs(\App\Models\User::findOrFail($driverId))
-            ->from(route('driver.fuel-lifting.deliveries'))
-            ->patch(route('driver.fuel-lifting.deliveries.status', $saleId), $data);
+        $response = $this->actingAs($actor)
+            ->from(route($routePrefix.'.deliveries'))
+            ->patch(route($routePrefix.'.deliveries.status', $saleId), $data);
         if ($previous) {
             $this->actingAs($previous);
         }

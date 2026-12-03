@@ -15,7 +15,7 @@ class EnsureUserHasRole
 
         $currentUser = $user?->fresh();
 
-        if (! $currentUser || $currentUser->status !== 'active' || $currentUser->approval_status !== 'approved') {
+        if (! $currentUser || $currentUser->status !== 'active' || $currentUser->approval_status !== 'approved' || $currentUser->role === 'driver') {
             Auth::logout();
 
             $request->session()->invalidate();

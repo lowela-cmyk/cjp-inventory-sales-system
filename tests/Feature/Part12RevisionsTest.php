@@ -159,23 +159,18 @@ class Part12RevisionsTest extends AuditTestCase
         $this->actingAs($a['sales'])->get(route('sales-officer.alerts.view', $alert->id))->assertNotFound();
     }
 
-    public function test_decided_account_requests_lose_their_buttons_and_cannot_be_decided_again(): void
+    public function test_account_requests_tab_removed_and_rows_preserved_without_approval_buttons(): void
     {
         $a = $this->actors();
         $pending = User::factory()->create(['name' => 'Pending Person', 'role' => 'driver', 'status' => 'active', 'approval_status' => 'pending']);
 
-        $html = fn (): string => $this->actingAs($a['admin'])->get(route('admin.user-management', ['tab' => 'account-requests']))->assertOk()->getContent();
-        $this->assertSame(1, substr_count($html(), '>Approve</button>'));
-        $this->assertStringContainsString('data-confirm-message="Reject the account request of Pending Person?', $html());
+        $html = $this->actingAs($a['admin'])->get(route('admin.user-management', ['tab' => 'account-requests']))->assertOk()->getContent();
+        $this->assertSame(0, substr_count($html, '>Approve</button>'));
+        $this->assertSame(0, substr_count($html, '>Reject</button>'));
 
         $this->actingAs($a['admin'])->patch(route('admin.account-requests.update', $pending), ['approval_status' => 'approved'])
-            ->assertRedirect(route('admin.user-management', ['tab' => 'account-requests']))->assertSessionHas('status');
-        $this->assertSame(0, substr_count($html(), '>Approve</button>'));
-        $this->assertSame(0, substr_count($html(), '>Reject</button>'));
-
-        $this->actingAs($a['admin'])->patch(route('admin.account-requests.update', $pending), ['approval_status' => 'rejected'])
-            ->assertSessionHasErrors(['approval_status' => 'This account request was already approved.']);
-        $this->assertSame('approved', $pending->refresh()->approval_status);
+            ->assertRedirect(route('admin.user-management'));
+        $this->assertSame('pending', $pending->refresh()->approval_status);
     }
 
     private function pay(array $a, int $saleId, float $amount)

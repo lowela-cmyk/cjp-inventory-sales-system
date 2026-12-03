@@ -163,10 +163,6 @@ class CompliancePhase1Test extends AuditTestCase
         $dispatch = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()->getContent();
         $this->assertSame('0', $this->card($dispatch, 'In Progress'));
         $this->assertSame('1', $this->card($dispatch, 'Completed'));
-
-        $driver = $this->actingAs($a['driver'])->get(route('driver.fuel-lifting'))->assertOk()->getContent();
-        $this->assertSame('0', $this->card($driver, 'Active'));
-        $this->assertSame('1', $this->card($driver, 'Completed'));
     }
 
     /**
@@ -210,7 +206,7 @@ class CompliancePhase1Test extends AuditTestCase
     private function driverLifts(array $a, int $haulId): void
     {
         foreach (['in_transit', 'lifted'] as $status) {
-            $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'lifting_status' => $status])
+            $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'status' => $status])
                 ->assertSessionHasNoErrors();
         }
     }

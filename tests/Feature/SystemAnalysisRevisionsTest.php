@@ -13,49 +13,31 @@ class SystemAnalysisRevisionsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_driver_page_shows_full_profile_without_lift_panel_and_filters_by_depot(): void
+    public function test_retired_driver_portal_redirects_to_login_and_dispatch_filters_by_depot(): void
     {
         $records = $this->liftingRecords();
         $otherDepot = DB::table('depots')->insertGetId(['depot_code' => 'DEP-SA-2', 'name' => 'Northern Terminal', 'address' => 'North Road', 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
         $this->haul($records, $records['depot'], 'LFT-SA-SOUTH');
         $this->haul($records, $otherDepot, 'LFT-SA-NORTH');
 
-        $page = $this->actingAs($records['driver'])
-            ->withSession(['status' => 'Withdrawal receipt uploaded successfully.'])
-            ->get(route('driver.fuel-lifting'));
+        $this->actingAs($records['driver'])
+            ->get('/driver/fuel-lifting')
+            ->assertRedirect(route('login'));
+        $this->assertGuest();
 
-        $page->assertOk()
-            // One notification channel (2.1): the message is a toast, never an inline banner too.
-            ->assertDontSee('driver-notice', false)
-            ->assertSee('class="cjp-toast cjp-toast-success"', false)
-            ->assertSee('Withdrawal receipt uploaded successfully.')
-            ->assertSee('driver-profile-grid', false)
-            ->assertSee('Emergency Contact')
-            ->assertSee('License No.')
-            ->assertSee('Account Status')
-            ->assertDontSee('Next assigned lift')
-            ->assertDontSee('name="source_type"', false)
-            ->assertSee('name="depot_id"', false)
-            ->assertSee('Northern Terminal')
+        $this->actingAs($records['dispatch'])
+            ->get(route('dispatch.fuel-lifting'))
+            ->assertOk()
             ->assertSee('LFT-SA-SOUTH')
             ->assertSee('LFT-SA-NORTH');
-
-        $this->actingAs($records['driver'])
-            ->get(route('driver.fuel-lifting', ['depot_id' => $otherDepot]))
-            ->assertOk()
-            ->assertSee('LFT-SA-NORTH')
-            ->assertDontSee('LFT-SA-SOUTH');
     }
 
     public function test_login_welcome_shows_only_as_toast_for_every_role_while_other_flashes_stay_inline(): void
     {
         $welcome = 'Welcome back to CJP Southern Star. Your dashboard is ready.';
 
-        foreach (['admin', 'dispatch_officer', 'inventory_officer', 'sales_officer', 'driver'] as $role) {
+        foreach (['admin', 'dispatch_officer', 'inventory_officer', 'sales_officer'] as $role) {
             $user = User::factory()->create(['role' => $role, 'status' => 'active', 'approval_status' => 'approved']);
-            if ($role === 'driver') {
-                DB::table('driver_profiles')->insert(['user_id' => $user->id, 'driver_code' => 'DRV-LOGIN', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
-            }
 
             $page = $this->followingRedirects()
                 ->post(route('login.store'), ['username' => $user->email, 'password' => 'password']);

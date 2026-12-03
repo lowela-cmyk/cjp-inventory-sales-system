@@ -361,11 +361,11 @@ class Part26SystemFixesTest extends AuditTestCase
         $line = $this->purchase($a, 'PUR-DSL-040', 10000);
         $haul = $this->liftOnto($a, $a['truck'], $line, 10000);
 
-        // The Admin View form and the driver form both carry the preview (image or PDF frame, with Remove).
+        // Admin and Dispatch View modals both carry the receipt preview (image or PDF frame, with Remove).
         $admin = $this->actingAs($a['admin'])->get(route('admin.fuel-lifting'))->assertOk();
         $admin->assertSee('data-receipt-preview-form', false)->assertSee('data-preview-pdf', false)->assertSee('data-preview-remove', false)
             ->assertSee('accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"', false);
-        $this->actingAs($a['driver'])->get(route('driver.fuel-lifting'))->assertOk()->assertSee('data-receipt-preview-form', false)->assertSee('data-preview-remove', false);
+        $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()->assertSee('data-receipt-preview-form', false)->assertSee('data-preview-remove', false);
 
         // A renamed text file is refused; a PDF is stored on the private disk.
         $this->actingAs($a['admin'])->from(route('admin.fuel-lifting'))->post(route('admin.fuel-lifting.hauls.withdrawal-receipt.store', $haul), [

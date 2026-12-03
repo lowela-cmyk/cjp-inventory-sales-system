@@ -2403,16 +2403,24 @@ mark.confirm-new,
         min-height: 0;
     }
 
-    .dash-chart-canvas,
-    .dash-chart-canvas-tall {
+    .dash-chart-canvas {
         height: 260px;
+    }
+
+    .dash-chart-canvas-tall {
+        height: 320px;
+        min-height: 320px;
     }
 }
 
 @media (max-width: 639px) {
-    .dash-chart-canvas,
-    .dash-chart-canvas-tall {
+    .dash-chart-canvas {
         height: 230px;
+    }
+
+    .dash-chart-canvas-tall {
+        height: 260px;
+        min-height: 260px;
     }
 
     .dash-chart {

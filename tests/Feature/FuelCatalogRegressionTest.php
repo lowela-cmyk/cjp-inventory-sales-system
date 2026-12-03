@@ -161,11 +161,6 @@ class FuelCatalogRegressionTest extends TestCase
         $this->actingAs($dispatchOfficer)
             ->get(route('dispatch.fuel-lifting', ['fuel_type_id' => $inactiveFuelId]))
             ->assertSessionHasErrors('fuel_type_id');
-
-        // Driver lifting filter
-        $this->actingAs($driver)
-            ->get(route('driver.fuel-lifting', ['fuel_type_id' => $inactiveFuelId]))
-            ->assertSessionHasErrors('fuel_type_id');
     }
 
     public function test_dashboard_and_ai_filters_reject_inactive_or_unapproved_fuel_type(): void

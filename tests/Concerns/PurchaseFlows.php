@@ -101,8 +101,9 @@ trait PurchaseFlows
      */
     protected function completeLift(array $a, int $haulId): void
     {
+        $actor = $a['dispatch'] ?? $a['admin'];
         foreach (['in_transit', 'lifted'] as $status) {
-            $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => $status])
+            $this->actingAs($actor)->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => $status])
                 ->assertSessionHasNoErrors();
         }
     }

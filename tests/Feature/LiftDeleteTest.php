@@ -68,13 +68,11 @@ class LiftDeleteTest extends AuditTestCase
         $this->assertDatabaseHas('lifting_schedules', ['schedule_code' => $code, 'status' => 'cancelled', 'deleted_by' => $a['dispatch']->id]);
         $this->assertDatabaseHas('activity_logs', ['user_id' => $a['dispatch']->id, 'route_name' => 'dispatch.fuel-lifting.hauls.destroy', 'method' => 'DELETE', 'succeeded' => true]);
 
-        // Gone from every list and count: Schedule / Hauled tabs, KPI cards, driver page.
+        // Gone from every list and count: Schedule / Hauled tabs, KPI cards.
         // (The success toast still names the lift on this first page load, so check the table rows, not the page.)
         $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.hauled'))->assertOk()
             ->assertViewHas('scheduledRows', fn ($rows): bool => $rows->isEmpty())
             ->assertViewHas('deliveredRows', fn ($rows): bool => $rows->isEmpty())
-            ->assertViewHas('summaryCards', fn (array $cards): bool => collect($cards)->pluck('value', 'label')->get('Assigned Lifts') === '0');
-        $this->actingAs($a['driver'])->get(route('driver.fuel-lifting'))->assertOk()->assertDontSee($code)
             ->assertViewHas('summaryCards', fn (array $cards): bool => collect($cards)->pluck('value', 'label')->get('Assigned Lifts') === '0');
 
         // The order and the truck can go on a new lift right away.
@@ -97,7 +95,7 @@ class LiftDeleteTest extends AuditTestCase
         // In Transit: refused (422), nothing changes, no Delete button.
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 5000]])->assertSessionHasNoErrors();
         $inTransit = $this->lastHaulId();
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $inTransit), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'in_transit'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $inTransit), ['idempotency_key' => (string) Str::uuid(), 'status' => 'in_transit'])->assertSessionHasNoErrors();
         $this->actingAs($a['dispatch'])->deleteJson(route('dispatch.fuel-lifting.hauls.destroy', $inTransit))
             ->assertStatus(422)->assertJsonValidationErrors(['lifting' => 'Only a Scheduled lift can be deleted.']);
         $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->delete(route('dispatch.fuel-lifting.hauls.destroy', $inTransit))
@@ -107,7 +105,7 @@ class LiftDeleteTest extends AuditTestCase
             ->assertDontSee('action="'.route('dispatch.fuel-lifting.hauls.destroy', $inTransit).'"', false);
 
         // Lifted / Completed: refused.
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $inTransit), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'lifted'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $inTransit), ['idempotency_key' => (string) Str::uuid(), 'status' => 'lifted'])->assertSessionHasNoErrors();
         // Part 19: a lift with fuel still on the truck must remain active.
         $this->actingAs($a['admin'])->patch(route('admin.fuel-lifting.hauls.status', $inTransit), ['idempotency_key' => (string) Str::uuid(), 'status' => 'completed'])->assertSessionHasErrors('lifting');
         $this->assertDatabaseHas('hauls', ['id' => $inTransit, 'status' => 'lifted', 'deleted_at' => null]);
@@ -138,11 +136,10 @@ class LiftDeleteTest extends AuditTestCase
             $this->actingAs($a[$role])->delete(route('dispatch.fuel-lifting.hauls.destroy', $haulId))->assertForbidden();
             $this->actingAs($a[$role])->delete(route('admin.fuel-lifting.hauls.destroy', $haulId))->assertForbidden();
         }
-        // The driver's page has no delete route at all.
-        $this->actingAs($a['driver'])->delete('/driver/fuel-lifting/hauls/'.$haulId)->assertNotFound();
+        // Retired /driver/* endpoints redirect to login.
+        $this->actingAs($a['driver'])->delete('/driver/fuel-lifting/hauls/'.$haulId)->assertRedirect(route('login'));
 
         $this->assertDatabaseHas('hauls', ['id' => $haulId, 'status' => 'scheduled', 'deleted_at' => null]);
-        $this->actingAs($a['driver'])->get(route('driver.fuel-lifting'))->assertOk()->assertDontSee('btn-danger-outline', false);
     }
 
     /** Liters of the purchase still in the depot (not on a lift). */

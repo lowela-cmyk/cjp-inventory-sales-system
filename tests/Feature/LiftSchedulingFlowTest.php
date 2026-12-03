@@ -71,9 +71,10 @@ class LiftSchedulingFlowTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect(route('dispatch.fuel-lifting'));
 
         $scheduleCode = (string) DB::table('lifting_schedules')->value('schedule_code');
-        $this->actingAs($r['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()->assertSee($scheduleCode)->assertSee('DR-E2E-1');
-        $this->actingAs($r['driver'])->get(route('driver.fuel-lifting'))->assertOk()
-            ->assertSee(DB::table('hauls')->value('haul_code'))
+        $this->actingAs($r['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()
+            ->assertSee($scheduleCode)
+            ->assertSee('DR-E2E-1')
+            ->assertSee($r['driver']->name)
             ->assertSee('Batangas Energy Terminal '."\u{2014}".' Shell Tabangao, Batangas City');
 
         // Admin schedules the remaining quantity from the admin page.

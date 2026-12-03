@@ -146,7 +146,7 @@ class Part18RevisionsTest extends AuditTestCase
 
         $this->driverDelivery($saleId)->assertSessionHasNoErrors();
         $this->driverDelivery($saleId)->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_type' => 'garage_to_client', 'delivery_status' => 'delivered', 'delivery_status_updated_by' => $a['driver']->id]);
+        $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_type' => 'garage_to_client', 'delivery_status' => 'delivered', 'delivery_status_updated_by' => $a['dispatch']->id]);
         $this->assertSame(1, DB::table('stock_outs')->where('sale_id', $saleId)->where('storage_location_id', $tank)->count());
         $this->assertSame(1000.0, (float) DB::table('stock_out_draws')->where('garage_stock_id', $lot)->sum('liters'));
     }

@@ -86,21 +86,31 @@ class FormValidationTest extends TestCase
 
         $this->actingAs($admin)
             ->from(route('admin.user-management'))
-            ->post(route('admin.user-management.drivers.store'), [
+            ->post(route('admin.user-management.staff.store'), [
                 'name' => 'Existing User',
                 'email' => 'existing@example.test',
                 'phone' => 'abc<script>',
-                'role' => 'sales_officer',
+                'role' => 'driver',
                 'status' => 'archived',
                 'password' => 'short',
                 'password_confirmation' => 'different',
-                'license_number' => str_repeat('L', 101),
             ])
             ->assertRedirect(route('admin.user-management'))
-            ->assertSessionHasErrors(['name', 'email', 'phone', 'role', 'status', 'password', 'license_number'])
+            ->assertSessionHasErrors(['name', 'email', 'phone', 'role', 'status', 'password'])
             ->assertSessionHasInput('name', 'Existing User')
             ->assertSessionHasInput('email', 'existing@example.test')
             ->assertSessionHasInput('phone', 'abc<script>');
+
+        $this->actingAs($admin)
+            ->from(route('admin.user-management', ['tab' => 'drivers']))
+            ->post(route('admin.user-management.drivers.store'), [
+                'name' => 'Existing User',
+                'phone' => 'abc<script>',
+                'status' => 'archived',
+                'license_number' => str_repeat('L', 101),
+            ])
+            ->assertRedirect(route('admin.user-management', ['tab' => 'drivers']))
+            ->assertSessionHasErrors(['name', 'phone', 'status', 'license_number']);
 
         $this->assertNull(session()->getOldInput('password'));
         $this->assertSame(2, User::count());
@@ -275,15 +285,6 @@ class FormValidationTest extends TestCase
             ])
             ->assertRedirect(route('dispatch.fuel-lifting'))
             ->assertSessionHasErrors(['truck' => 'Lift quantity cannot exceed the selected truck capacity.']);
-
-        $this->actingAs($records['driver'])
-            ->from(route('driver.fuel-lifting'))
-            ->patch(route('driver.fuel-lifting.hauls.status', $haul['haulId']), [
-                'idempotency_key' => 'bad-token',
-                'lifting_status' => 'loaded',
-            ])
-            ->assertRedirect(route('driver.fuel-lifting'))
-            ->assertSessionHasErrors(['idempotency_key', 'lifting_status']);
 
         $this->assertFalse(Schema::hasTable('deliveries'));
         $this->assertDatabaseHas('hauls', ['id' => $haul['haulId'], 'status' => 'scheduled']);

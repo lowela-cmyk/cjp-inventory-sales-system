@@ -25,10 +25,9 @@ class RoleBasedAccessControlTest extends TestCase
         return [
             // Admin may open every role's pages; no role page is blocked for Admin.
             'admin' => ['admin', '/admin/dashboard', []],
-            'inventory officer' => ['inventory_officer', '/inventory-officer/inventory', ['/admin/dashboard', '/sales-officer/sales', '/dispatch/fuel-lifting', '/driver/fuel-lifting']],
-            'sales officer' => ['sales_officer', '/sales-officer/sales', ['/admin/dashboard', '/inventory-officer/inventory', '/dispatch/fuel-lifting', '/driver/fuel-lifting']],
-            'dispatch officer' => ['dispatch_officer', '/dispatch/fuel-lifting', ['/admin/dashboard', '/inventory-officer/inventory', '/sales-officer/sales', '/driver/fuel-lifting']],
-            'driver' => ['driver', '/driver/fuel-lifting', ['/admin/dashboard', '/inventory-officer/inventory', '/sales-officer/sales', '/dispatch/fuel-lifting']],
+            'inventory officer' => ['inventory_officer', '/inventory-officer/inventory', ['/admin/dashboard', '/sales-officer/sales', '/dispatch/fuel-lifting']],
+            'sales officer' => ['sales_officer', '/sales-officer/sales', ['/admin/dashboard', '/inventory-officer/inventory', '/dispatch/fuel-lifting']],
+            'dispatch officer' => ['dispatch_officer', '/dispatch/fuel-lifting', ['/admin/dashboard', '/inventory-officer/inventory', '/sales-officer/sales']],
         ];
     }
 
@@ -42,7 +41,6 @@ class RoleBasedAccessControlTest extends TestCase
             'inventory officer' => ['inventory_officer', 'inventory-officer.inventory'],
             'sales officer' => ['sales_officer', 'sales-officer.sales'],
             'dispatch officer' => ['dispatch_officer', 'dispatch.fuel-lifting'],
-            'driver' => ['driver', 'driver.fuel-lifting'],
         ];
     }
 
@@ -125,15 +123,9 @@ class RoleBasedAccessControlTest extends TestCase
                 '/dispatch',
                 '/dispatch/fuel-lifting',
                 '/dispatch/fuel-lifting/hauled',
+                '/dispatch/fuel-lifting/deliveries',
                 '/dispatch/ledger',
                 '/dispatch/alerts',
-            ],
-            'driver' => [
-                '/driver',
-                '/driver/fuel-lifting',
-                '/driver/fuel-lifting/hauled',
-                '/driver/fuel-lifting/no-schedule',
-                '/driver/fuel-lifting/no-hauled',
             ],
         ];
     }
@@ -355,16 +347,16 @@ class RoleBasedAccessControlTest extends TestCase
         $user = User::factory()->create([
             'name' => 'Email Login User',
             'email' => 'email-login@example.com',
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'password' => 'password',
         ]);
 
         $this->post('/login', [
             'username' => 'email-login@example.com',
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'password' => 'password',
-        ])->assertRedirect(route('driver.fuel-lifting'));
+        ])->assertRedirect(route('dispatch.fuel-lifting'));
 
         $this->assertAuthenticatedAs($user);
     }
@@ -424,7 +416,7 @@ class RoleBasedAccessControlTest extends TestCase
     {
         $pending = User::factory()->create([
             'email' => 'pending-login@example.com',
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'approval_status' => 'pending',
             'password' => 'password',
@@ -432,7 +424,7 @@ class RoleBasedAccessControlTest extends TestCase
 
         $rejected = User::factory()->create([
             'email' => 'rejected-login@example.com',
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'approval_status' => 'rejected',
             'password' => 'password',
@@ -453,7 +445,7 @@ class RoleBasedAccessControlTest extends TestCase
         $this->assertGuest();
 
         $this->actingAs($pending)
-            ->get(route('driver.fuel-lifting'))
+            ->get(route('dispatch.fuel-lifting'))
             ->assertForbidden();
 
         $this->assertGuest();
@@ -769,7 +761,7 @@ class RoleBasedAccessControlTest extends TestCase
     {
         $user = User::factory()->create([
             'email' => 'change-password@example.com',
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'password' => 'old-password',
         ]);
@@ -793,9 +785,9 @@ class RoleBasedAccessControlTest extends TestCase
 
         $this->post('/login', [
             'username' => $user->email,
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'password' => 'new-password',
-        ])->assertRedirect(route('driver.fuel-lifting'));
+        ])->assertRedirect(route('dispatch.fuel-lifting'));
     }
 
     public function test_password_reset_rejects_invalid_or_expired_code(): void
@@ -844,7 +836,7 @@ class RoleBasedAccessControlTest extends TestCase
     public function test_logout_invalidates_the_authenticated_session(): void
     {
         $user = User::factory()->create([
-            'role' => 'driver',
+            'role' => 'dispatch_officer',
             'status' => 'active',
         ]);
 
@@ -882,9 +874,9 @@ class RoleBasedAccessControlTest extends TestCase
             'password' => 'password',
         ]);
 
-        $driver = User::factory()->create([
-            'email' => 'switch-driver@example.com',
-            'role' => 'driver',
+        $dispatch = User::factory()->create([
+            'email' => 'switch-dispatch@example.com',
+            'role' => 'dispatch_officer',
             'status' => 'active',
             'password' => 'password',
         ]);
@@ -902,15 +894,15 @@ class RoleBasedAccessControlTest extends TestCase
             ->assertRedirect('/login');
 
         $this->post('/login', [
-            'username' => $driver->email,
-            'role' => 'driver',
+            'username' => $dispatch->email,
+            'role' => 'dispatch_officer',
             'password' => 'password',
-        ])->assertRedirect(route('driver.fuel-lifting'));
+        ])->assertRedirect(route('dispatch.fuel-lifting'));
 
         $this->get('/admin/dashboard')
             ->assertForbidden();
 
-        $this->get('/driver/fuel-lifting')
+        $this->get('/dispatch/fuel-lifting')
             ->assertOk();
     }
 }

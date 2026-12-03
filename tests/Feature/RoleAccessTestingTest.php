@@ -97,11 +97,11 @@ class RoleAccessTestingTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertDatabaseHas('sales', ['created_by' => $records['admin']->id]);
 
-        // On behalf of the driver: the lift moves and the change is attributed to the admin.
+        // From dispatch-compatible admin lifting: the lift moves and the change is attributed to the admin.
         $this->actingAs($records['admin'])
-            ->patch(route('driver.fuel-lifting.hauls.status', $haulId), [
+            ->patch(route('admin.fuel-lifting.hauls.status', $haulId), [
                 'idempotency_key' => (string) Str::uuid(),
-                'lifting_status' => 'in_transit',
+                'status' => 'in_transit',
             ])
             ->assertRedirect(route('admin.fuel-lifting'));
         $this->assertDatabaseHas('hauls', ['id' => $haulId, 'status' => 'in_transit', 'status_updated_by' => $records['admin']->id]);
@@ -166,29 +166,23 @@ class RoleAccessTestingTest extends TestCase
             ->assertDontSee('STO-SECRET-RBAC');
     }
 
-    public function test_driver_direct_id_access_is_scoped_to_owned_lifting_tasks(): void
+    public function test_driver_session_is_logged_out_and_redirected_from_retired_portal(): void
     {
         $records = $this->baseRecords();
-        $otherDriver = User::factory()->create(['role' => 'driver', 'status' => 'active']);
         $purchase = $this->purchase($records, 1000);
-        $ownedHaulId = $this->haul($records, $purchase, 500);
-        $otherHaulId = $this->haul($records, $purchase, 500, ['driver_user_id' => $otherDriver->id]);
+        $haulId = $this->haul($records, $purchase, 500);
 
         $this->actingAs($records['driver'])
-            ->patch(route('driver.fuel-lifting.hauls.status', $otherHaulId), [
-                'idempotency_key' => (string) Str::uuid(),
-                'lifting_status' => 'in_transit',
-            ])
-            ->assertSessionHasErrors(['lifting' => 'The selected lifting task is not assigned to your driver account.']);
+            ->get('/driver/fuel-lifting')
+            ->assertRedirect(route('login'));
 
-        $this->assertDatabaseHas('hauls', ['id' => $ownedHaulId, 'driver_user_id' => $records['driver']->id]);
-        $this->assertDatabaseHas('hauls', ['id' => $otherHaulId, 'status' => 'scheduled']);
+        $this->assertDatabaseHas('hauls', ['id' => $haulId, 'driver_user_id' => $records['driver']->id, 'status' => 'scheduled']);
     }
 
     public function test_inactive_authenticated_accounts_are_denied_by_role_middleware(): void
     {
         $inactiveAdmin = User::factory()->create(['role' => 'admin', 'status' => 'inactive']);
-        $inactiveDriver = User::factory()->create(['role' => 'driver', 'status' => 'inactive']);
+        $driver = User::factory()->create(['role' => 'driver', 'status' => 'active']);
 
         $this->actingAs($inactiveAdmin)
             ->get(route('admin.dashboard'))
@@ -196,8 +190,8 @@ class RoleAccessTestingTest extends TestCase
 
         $this->assertGuest();
 
-        $this->actingAs($inactiveDriver)
-            ->get(route('driver.fuel-lifting'))
+        $this->actingAs($driver)
+            ->get(route('dispatch.fuel-lifting'))
             ->assertForbidden();
 
         $this->assertGuest();
@@ -288,12 +282,21 @@ class RoleAccessTestingTest extends TestCase
             ],
             [
                 'method' => 'PATCH',
-                'url' => route('driver.fuel-lifting.hauls.status', $haulId),
+                'url' => route('dispatch.fuel-lifting.hauls.status', $haulId),
                 'payload' => [
                     'idempotency_key' => (string) Str::uuid(),
-                    'lifting_status' => 'in_transit',
+                    'status' => 'in_transit',
                 ],
-                'allowed_roles' => ['driver'],
+                'allowed_roles' => ['dispatch_officer'],
+            ],
+            [
+                'method' => 'PATCH',
+                'url' => route('dispatch.fuel-lifting.deliveries.status', $sale['saleId']),
+                'payload' => [
+                    'idempotency_key' => (string) Str::uuid(),
+                    'delivery_status' => 'out_for_delivery',
+                ],
+                'allowed_roles' => ['dispatch_officer'],
             ],
         ];
     }

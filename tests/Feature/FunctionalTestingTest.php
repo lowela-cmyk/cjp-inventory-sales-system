@@ -71,14 +71,9 @@ class FunctionalTestingTest extends TestCase
             'dispatchOfficer' => [
                 route('dispatch.fuel-lifting'),
                 route('dispatch.fuel-lifting.hauled'),
+                route('dispatch.fuel-lifting.deliveries'),
                 route('dispatch.ledger'),
                 route('dispatch.alerts'),
-            ],
-            'driver' => [
-                route('driver.fuel-lifting'),
-                route('driver.fuel-lifting.hauled'),
-                route('driver.fuel-lifting.no-schedule'),
-                route('driver.fuel-lifting.no-hauled'),
             ],
         ];
 
@@ -169,7 +164,7 @@ class FunctionalTestingTest extends TestCase
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $sale->id)->count());
 
         $this->driverDelivery($sale->id, ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $this->assertDatabaseHas('stock_outs', [
             'sale_id' => $sale->id,

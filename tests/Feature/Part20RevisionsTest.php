@@ -63,16 +63,19 @@ class Part20RevisionsTest extends AuditTestCase
         ])->assertSessionHasNoErrors();
         $second = $this->lastHaulId();
         foreach (['in_transit', 'lifted'] as $status) {
-            $this->actingAs($driver2)->patch(route('driver.fuel-lifting.hauls.status', $second), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => $status])
+            $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $second), ['idempotency_key' => (string) Str::uuid(), 'status' => $status])
                 ->assertSessionHasNoErrors();
         }
 
         return ['line' => $line, 'first' => $first, 'second' => $second, 'driver2' => $driver2, 'truck2' => $truck2];
     }
 
-    private function upload(User $user, int $haulId, string $route = 'driver.fuel-lifting.hauls.withdrawal-receipt.store', ?UploadedFile $file = null)
+    private function upload(User $user, int $haulId, ?string $route = null, ?UploadedFile $file = null)
     {
-        return $this->actingAs($user)->from(route($user->role === 'admin' ? 'admin.fuel-lifting' : 'driver.fuel-lifting'))
+        $route ??= $user->role === 'admin' ? 'admin.fuel-lifting.hauls.withdrawal-receipt.store' : 'dispatch.fuel-lifting.hauls.withdrawal-receipt.store';
+        $from = $user->role === 'admin' ? 'admin.fuel-lifting' : 'dispatch.fuel-lifting';
+
+        return $this->actingAs($user)->from(route($from))
             ->post(route($route, $haulId), ['withdrawal_receipt' => $file ?? UploadedFile::fake()->image('receipt.jpg', 600, 800), 'withdrawal_notes' => 'Depot copy']);
     }
 
@@ -83,20 +86,20 @@ class Part20RevisionsTest extends AuditTestCase
             ->firstWhere('purchase_item_id', $purchaseItemId);
     }
 
-    // ----- 1. Driver withdrawal receipts ----------------------------------------------------------------------
+    // ----- 1. Driver withdrawal receipts (managed via Dispatch / Admin) ----------------------------------------
 
     public function test_each_lift_of_one_purchase_keeps_its_own_receipt_driver_truck_date_and_quantity(): void
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
 
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors()->assertRedirect(route('driver.fuel-lifting.hauled'));
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors()->assertRedirect(route('dispatch.fuel-lifting.hauled'));
 
         $haul = DB::table('hauls')->where('id', $lifts['first'])->first();
         $this->assertStringStartsWith('withdrawal-receipts/', $haul->withdrawal_receipt_path);
         Storage::disk('local')->assertExists($haul->withdrawal_receipt_path);
         $this->assertSame('Depot copy', $haul->withdrawal_receipt_notes);
-        $this->assertSame((int) $a['driver']->id, (int) $haul->withdrawal_receipt_uploaded_by);
+        $this->assertSame((int) $a['dispatch']->id, (int) $haul->withdrawal_receipt_uploaded_by);
         $this->assertNotNull($haul->withdrawal_receipt_uploaded_at);
         // The other lift of the same purchase is untouched.
         $this->assertNull(DB::table('hauls')->where('id', $lifts['second'])->value('withdrawal_receipt_path'));
@@ -115,7 +118,7 @@ class Part20RevisionsTest extends AuditTestCase
         $this->assertSame('Not uploaded', $second['details']['Receipt']);
         $this->assertSame(1, $row['receipt_count']);
 
-        // The modal shows the receipt image to the Inventory Officer; Dispatch sees the status only (no file access).
+        // The modal shows the receipt image to Inventory Officer and Dispatch; Driver is blocked.
         $page = $this->actingAs($a['inventory'])->get(route('inventory-officer.ledger.transactions'))->getContent();
         $this->assertStringContainsString('src="'.e($first['receipt']['url']).'"', $page);
         $this->assertStringContainsString('Withdrawal Receipt</span>', $page);
@@ -128,59 +131,54 @@ class Part20RevisionsTest extends AuditTestCase
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors();
         $url = route('withdrawal-receipts.show', $lifts['first']);
 
         $this->actingAs($a['inventory'])->get($url)->assertOk()->assertHeader('Cache-Control', 'max-age=0, no-store, private');
         $this->actingAs($a['admin'])->get($url)->assertOk();
-        $this->actingAs($a['driver'])->get($url)->assertOk();
-        $this->actingAs($lifts['driver2'])->get($url)->assertNotFound();
-        $this->actingAs($a['dispatch'])->get($url)->assertForbidden();
+        $this->actingAs($a['dispatch'])->get($url)->assertOk();
+        $this->actingAs($a['driver'])->get($url)->assertForbidden();
         $this->actingAs($a['sales'])->get($url)->assertForbidden();
         auth()->logout();
         $this->get($url)->assertRedirect(route('login'));
     }
 
-    public function test_upload_validation_and_lift_ownership_are_enforced(): void
+    public function test_upload_validation_and_role_permissions_are_enforced(): void
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
 
         // Only JPG, PNG and WEBP images (Part 26: or a PDF) up to 5 MB; a file whose content is not one of them is refused.
-        $this->upload($a['driver'], $lifts['first'], file: UploadedFile::fake()->create('receipt.pdf', 20, 'text/plain'))->assertSessionHasErrors('withdrawal_receipt');
-        $this->upload($a['driver'], $lifts['first'], file: UploadedFile::fake()->create('receipt.txt', 20, 'text/plain'))->assertSessionHasErrors('withdrawal_receipt');
-        $this->upload($a['driver'], $lifts['first'], file: UploadedFile::fake()->image('big.png')->size(6000))->assertSessionHasErrors('withdrawal_receipt');
-        $this->upload($a['driver'], $lifts['first'], file: UploadedFile::fake()->image('ok.webp'))->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'], file: UploadedFile::fake()->create('receipt.pdf', 20, 'text/plain'))->assertSessionHasErrors('withdrawal_receipt');
+        $this->upload($a['dispatch'], $lifts['first'], file: UploadedFile::fake()->create('receipt.txt', 20, 'text/plain'))->assertSessionHasErrors('withdrawal_receipt');
+        $this->upload($a['dispatch'], $lifts['first'], file: UploadedFile::fake()->image('big.png')->size(6000))->assertSessionHasErrors('withdrawal_receipt');
+        $this->upload($a['dispatch'], $lifts['first'], file: UploadedFile::fake()->image('ok.webp'))->assertSessionHasNoErrors();
         $this->assertStringEndsWith('.webp', DB::table('hauls')->where('id', $lifts['first'])->value('withdrawal_receipt_path'));
 
-        // Another driver's lift is refused, and so is a lift that is not Lifted yet.
-        $this->upload($a['driver'], $lifts['second'])->assertSessionHasErrors('withdrawal_receipt');
-        $this->assertNull(DB::table('hauls')->where('id', $lifts['second'])->value('withdrawal_receipt_path'));
-        $this->actingAs($a['inventory'])->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $lifts['first']), ['withdrawal_receipt' => UploadedFile::fake()->image('r.jpg')])->assertForbidden();
+        // Non-dispatch roles are forbidden.
+        $this->actingAs($a['inventory'])->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $lifts['first']), ['withdrawal_receipt' => UploadedFile::fake()->image('r.jpg')])->assertForbidden();
     }
 
     public function test_replacing_a_receipt_swaps_the_file_and_removing_it_clears_the_reference(): void
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors();
         $old = DB::table('hauls')->where('id', $lifts['first'])->value('withdrawal_receipt_path');
 
         // Replace (the AJAX form): a new file, the old one deleted.
-        $this->actingAs($a['driver'])->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $lifts['first']), ['withdrawal_receipt' => UploadedFile::fake()->image('new.png')])
+        $this->actingAs($a['dispatch'])->postJson(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $lifts['first']), ['withdrawal_receipt' => UploadedFile::fake()->image('new.png')])
             ->assertOk()->assertJsonPath('message', 'Withdrawal receipt uploaded successfully.');
         $new = DB::table('hauls')->where('id', $lifts['first'])->value('withdrawal_receipt_path');
         $this->assertNotSame($old, $new);
         Storage::disk('local')->assertMissing($old);
         Storage::disk('local')->assertExists($new);
 
-        // Another driver cannot remove it; the assigned driver can.
-        $this->actingAs($lifts['driver2'])->from(route('driver.fuel-lifting'))->delete(route('driver.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
-            ->assertSessionHasErrors('withdrawal_receipt');
+        $this->actingAs($a['inventory'])->delete(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
+            ->assertForbidden();
         Storage::disk('local')->assertExists($new);
-        $this->actingAs($a['driver'])->get(route('driver.fuel-lifting'))->assertOk(); // the redirect that shows (and clears) the error
-        $this->actingAs($a['driver'])->from(route('driver.fuel-lifting'))->delete(route('driver.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
-            ->assertSessionHasNoErrors()->assertRedirect(route('driver.fuel-lifting.hauled'));
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->delete(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
+            ->assertSessionHasNoErrors()->assertRedirect(route('dispatch.fuel-lifting.hauled'));
         $haul = DB::table('hauls')->where('id', $lifts['first'])->first();
         $this->assertNull($haul->withdrawal_receipt_path);
         $this->assertNull($haul->withdrawal_receipt_uploaded_at);
@@ -189,13 +187,13 @@ class Part20RevisionsTest extends AuditTestCase
         // The lift itself is kept as it was.
         $this->assertSame('lifted', $haul->status);
         $this->assertEquals(8000, $haul->quantity_liters);
-        $this->assertDatabaseHas('activity_logs', ['route_name' => 'driver.fuel-lifting.hauls.withdrawal-receipt.destroy', 'user_id' => $a['driver']->id, 'succeeded' => true]);
+        $this->assertDatabaseHas('activity_logs', ['route_name' => 'dispatch.fuel-lifting.hauls.withdrawal-receipt.destroy', 'user_id' => $a['dispatch']->id, 'succeeded' => true]);
 
         // Removing again says there is nothing to remove.
-        $this->actingAs($a['driver'])->from(route('driver.fuel-lifting'))->delete(route('driver.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting'))->delete(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']))
             ->assertSessionHasErrors(['withdrawal_receipt' => 'There is no withdrawal receipt to remove on this lift.']);
 
-        // Admin uploads and removes on behalf of any driver.
+        // Admin uploads and removes too.
         $this->upload($a['admin'], $lifts['second'], 'admin.fuel-lifting.hauls.withdrawal-receipt.store')->assertSessionHasNoErrors();
         $this->assertSame((int) $a['admin']->id, (int) DB::table('hauls')->where('id', $lifts['second'])->value('withdrawal_receipt_uploaded_by'));
         $this->actingAs($a['admin'])->from(route('admin.fuel-lifting'))->delete(route('admin.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['second']))->assertSessionHasNoErrors();
@@ -203,14 +201,14 @@ class Part20RevisionsTest extends AuditTestCase
         $this->actingAs($a['dispatch'])->delete(route('admin.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['second']))->assertForbidden();
     }
 
-    public function test_the_driver_modal_offers_remove_and_its_upload_form_stacks_on_phones(): void
+    public function test_the_dispatch_modal_offers_remove_and_its_upload_form_stacks_on_phones(): void
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors();
 
-        $page = $this->actingAs($a['driver'])->get(route('driver.fuel-lifting.hauled'))->assertOk()->getContent();
-        $this->assertStringContainsString('action="'.route('driver.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']).'"', $page);
+        $page = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()->getContent();
+        $this->assertStringContainsString('action="'.route('dispatch.fuel-lifting.hauls.withdrawal-receipt.destroy', $lifts['first']).'"', $page);
         $this->assertStringContainsString('Remove Receipt</button>', $page);
 
         // The screenshot bug: ".modal-actions form" made the receipt form inline-flex and the phone rule squeezed it.
@@ -223,7 +221,7 @@ class Part20RevisionsTest extends AuditTestCase
 
     // ----- 2. Sales delivery status ---------------------------------------------------------------------------
 
-    // Part 21 #1 moved this action from Sales -> Receivables to the assigned driver's Deliveries tab; the flow is the same.
+    // Moved from Driver to Dispatch / Admin Deliveries tab; the flow is the same.
     public function test_a_pending_sale_has_a_visible_update_delivery_action_that_persists_and_keeps_payments(): void
     {
         $a = $this->actors();
@@ -231,9 +229,9 @@ class Part20RevisionsTest extends AuditTestCase
         $this->recordOrder($a, ['purchase_item_id' => $line, 'quantity_liters' => 1000, 'unit_price' => 70], ['delivery_truck_id' => $a['truck'], 'delivery_driver_user_id' => $a['driver']->id])->assertSessionHasNoErrors();
         $saleId = $this->lastSaleId();
         $modal = 'driver-delivery-'.$saleId.'-delivery';
-        $driverRow = fn (): array => collect($this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
+        $dispatchRow = fn (): array => collect($this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
 
-        $page = $this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->assertOk()->getContent();
+        $page = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->assertOk()->getContent();
         $this->assertStringContainsString('data-modal-open="'.$modal.'">Update Delivery</button>', $page);
         $this->assertStringContainsString('id="'.$modal.'"', $page);
         $receivableBefore = DB::table('receivables')->where('sale_id', $saleId)->first();
@@ -245,21 +243,21 @@ class Part20RevisionsTest extends AuditTestCase
         $send('out_for_delivery', $key)->assertSessionHasNoErrors()->assertSessionHas('status', 'Delivery status updated successfully.');
         $sale = DB::table('sales')->where('id', $saleId)->first();
         $this->assertSame('out_for_delivery', $sale->delivery_status);
-        $this->assertSame((int) $a['driver']->id, (int) $sale->delivery_status_updated_by);
+        $this->assertSame((int) $a['dispatch']->id, (int) $sale->delivery_status_updated_by);
         $this->assertSame('2026-11-10 09:00:00', Carbon::parse($sale->delivery_status_updated_at)->format('Y-m-d H:i:s'));
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
 
         // The same submission again (double click / resend) saves nothing more.
         $send('out_for_delivery', $key)->assertSessionHas('status', 'This delivery update was already saved.');
 
-        // After a refresh the driver's row shows the new status and offers Delivered next; Sales sees it, view only.
-        $row = $driverRow();
+        // After a refresh the Dispatch Deliveries row shows the new status and offers Delivered next; Sales sees it, view only.
+        $row = $dispatchRow();
         $this->assertSame('out_for_delivery', $row['delivery_status']);
         $this->assertSame(['pending', 'delivered'], $row['delivery_update']['options']);
-        $this->assertStringContainsString($a['driver']->name, $row['delivery_update']['last_update']);
+        $this->assertStringContainsString($a['dispatch']->name, $row['delivery_update']['last_update']);
         $salesRow = collect($this->actingAs($a['sales'])->get(route('sales-officer.sales'))->viewData('sales')->items())->firstWhere('id', $saleId);
         $this->assertSame('out_for_delivery', $salesRow['delivery_status']);
-        $this->assertStringContainsString($a['driver']->name, $salesRow['delivery_last_update']);
+        $this->assertStringContainsString($a['dispatch']->name, $salesRow['delivery_last_update']);
         $this->assertArrayNotHasKey('delivery_update', $salesRow);
 
         $send('delivered', (string) Str::uuid())->assertSessionHasNoErrors();
@@ -274,7 +272,7 @@ class Part20RevisionsTest extends AuditTestCase
         $this->assertSame(0, DB::table('payments')->where('sale_id', $saleId)->count());
 
         // Delivered is final: no more action on the row, and the server refuses a step back.
-        $this->assertFalse($driverRow()['delivery_update']['available']);
+        $this->assertFalse($dispatchRow()['delivery_update']['available']);
         $send('pending', (string) Str::uuid())->assertSessionHasErrors(['delivery_status' => 'A delivered sale cannot be moved back because its inventory was already released.']);
     }
 
@@ -284,11 +282,10 @@ class Part20RevisionsTest extends AuditTestCase
         $line = $this->purchaseLine($a, 'DSL', 10000);
         $this->recordOrder($a, ['purchase_item_id' => $line, 'quantity_liters' => 1000, 'unit_price' => 70], ['delivery_truck_id' => $a['truck'], 'delivery_driver_user_id' => $a['driver']->id])->assertSessionHasNoErrors();
         $saleId = $this->lastSaleId();
-        $url = route('driver.fuel-lifting.deliveries.status', $saleId);
+        $url = route('dispatch.fuel-lifting.deliveries.status', $saleId);
 
-        // Part 21 #1: only the assigned driver. Admin, Sales and every other role are refused; so is another driver.
-        $otherDriver = \App\Models\User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved']);
-        foreach ([$a['admin'], $a['sales'], $a['inventory'], $a['dispatch'], $otherDriver] as $user) {
+        // Only Dispatch and Admin. Sales, Inventory and retired Driver role are refused.
+        foreach ([$a['sales'], $a['inventory'], $a['driver']] as $user) {
             $this->actingAs($user)->patch($url, ['delivery_status' => 'out_for_delivery'])->assertForbidden();
         }
         $this->assertSame('pending', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
@@ -301,15 +298,15 @@ class Part20RevisionsTest extends AuditTestCase
 
         $this->driverDelivery($saleId, ['delivery_status' => 'shipped'])
             ->assertSessionHasErrors('delivery_status');
-        // Cancelling stays a Sales action (Cancel Sale); it is not a delivery status a driver can send.
+        // Cancelling stays a Sales action (Cancel Sale); it is not a delivery status Dispatch can send here.
         $this->driverDelivery($saleId, ['delivery_status' => 'cancelled'])
             ->assertSessionHasErrors('delivery_status');
         $this->assertSame('pending', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
 
         $this->driverDelivery($saleId, ['delivery_status' => 'out_for_delivery'])
-            ->assertSessionHasNoErrors()->assertRedirect(route('driver.fuel-lifting.deliveries'));
-        $this->assertSame((int) $a['driver']->id, (int) DB::table('sales')->where('id', $saleId)->value('delivery_status_updated_by'));
-        // Admin and Sales see the status but have no Update Delivery.
+            ->assertSessionHasNoErrors()->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
+        $this->assertSame((int) $a['dispatch']->id, (int) DB::table('sales')->where('id', $saleId)->value('delivery_status_updated_by'));
+        // Admin Sales and Sales Officer see the status without the removed Update Delivery modal.
         foreach ([[$a['admin'], 'admin.sales'], [$a['sales'], 'sales-officer.sales']] as [$user, $route]) {
             $html = $this->actingAs($user)->get(route($route))->assertOk()->getContent();
             $this->assertStringNotContainsString('Update Delivery', $html);
@@ -326,13 +323,12 @@ class Part20RevisionsTest extends AuditTestCase
         $premium = $this->purchaseLine($a, 'PREM', 20000);
         $this->recordOrder($a, ['purchase_item_id' => $premium, 'quantity_liters' => 2000, 'unit_price' => 70], ['delivery_type' => 'depot_to_client'])->assertSessionHasNoErrors();
         $saleId = $this->lastSaleId();
-        $row = fn (): ?array => collect($this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
+        $row = fn (): ?array => collect($this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId);
 
-        // Part 21 #1: on no lift yet, the order has no driver, so nobody can move it.
+        // Before assignment to a lift, no driver is assigned so the Deliveries tab hides it.
         $this->assertNull($row());
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.deliveries.status', $saleId), ['delivery_status' => 'out_for_delivery'])->assertForbidden();
 
-        // On a lift: its driver has Update Delivery (Out for Delivery only until the lift is Lifted).
+        // On a lift: Dispatch Deliveries tab offers Out for Delivery only until the lift is Lifted.
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 2000, 'atl_number' => 'ATL-1']], [$saleId])->assertSessionHasNoErrors();
         $haulId = $this->lastHaulId();
         $this->assertTrue($row()['delivery_update']['available']);
@@ -341,12 +337,12 @@ class Part20RevisionsTest extends AuditTestCase
         $this->driverDelivery($saleId, ['delivery_status' => 'out_for_delivery'])
             ->assertSessionHasNoErrors();
         $this->assertSame('out_for_delivery', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
-        $this->assertSame((int) $a['driver']->id, (int) DB::table('sales')->where('id', $saleId)->value('delivery_status_updated_by'));
+        $this->assertSame((int) $a['dispatch']->id, (int) DB::table('sales')->where('id', $saleId)->value('delivery_status_updated_by'));
 
         // Lifted: the lift delivers it and releases the stock, once.
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'in_transit'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => 'in_transit'])->assertSessionHasNoErrors();
         $this->assertSame(['pending'], $row()['delivery_update']['options']);
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'lifted'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => 'lifted'])->assertSessionHasNoErrors();
         // Completing the lift delivered it (as before Part 20); nothing is released twice.
         $this->assertSame('delivered', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
         $this->assertEquals(2000, DB::table('stock_outs')->where('sale_id', $saleId)->sum('quantity_liters'));
@@ -390,7 +386,7 @@ class Part20RevisionsTest extends AuditTestCase
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors();
         $this->recordOrder($a, ['purchase_item_id' => $lifts['line'], 'quantity_liters' => 1000, 'unit_price' => 70])->assertSessionHasNoErrors();
 
         $this->actingAs($a['admin'])->post(route('admin.dashboard.insight'))->assertSessionHas('dashboardInsight.source', 'rules');
@@ -478,7 +474,7 @@ class Part20RevisionsTest extends AuditTestCase
     {
         $a = $this->actors();
         $lifts = $this->twoLiftsOfOnePurchase($a);
-        $this->upload($a['driver'], $lifts['first'])->assertSessionHasNoErrors();
+        $this->upload($a['dispatch'], $lifts['first'])->assertSessionHasNoErrors();
         $other = $this->purchaseLine($a, 'PREM', 4000);
 
         // Ledger -> Transaction export: each lift with its truck, driver and receipt status (no file URLs).
@@ -500,9 +496,9 @@ class Part20RevisionsTest extends AuditTestCase
         $this->driverDelivery($saleId, ['delivery_status' => 'out_for_delivery'])->assertSessionHasNoErrors();
         $sales = $this->actingAs($a['sales'])->get(route('sales-officer.sales'))->getContent();
         $this->assertStringContainsString('<th class="export-only" hidden>Delivery Status Updated</th>', $sales);
-        // Part 21 #1: the driver who updated it (driverDelivery() names one for an order without Delivery Details).
+        // Updated by Dispatch (deliveries are now managed by Dispatch / Admin).
         $updater = \App\Models\User::find(DB::table('sales')->where('id', $saleId)->value('delivery_status_updated_by'));
-        $this->assertSame('driver', $updater->role);
+        $this->assertSame('dispatch_officer', $updater->role);
         $this->assertStringContainsString('<td class="export-only" hidden>'.e($updater->name).' · 11/10/2026', $sales);
     }
 
@@ -615,20 +611,20 @@ class Part20RevisionsTest extends AuditTestCase
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 2000, 'atl_number' => 'ATL-9']], [$saleId])->assertSessionHasNoErrors();
         $haulId = $this->lastHaulId();
         $deliver()->assertSessionHasErrors(['delivery_status' => $refused]);       // Scheduled
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'in_transit'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => 'in_transit'])->assertSessionHasNoErrors();
         $deliver()->assertSessionHasErrors(['delivery_status' => $refused]);       // In Transit
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
         $this->assertSame(20000.0, $this->remaining($premium));
 
         // Lifted: the lift delivers it; a manual Delivered afterwards changes nothing.
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'lifted'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => 'lifted'])->assertSessionHasNoErrors();
         $this->assertSame('delivered', DB::table('sales')->where('id', $saleId)->value('delivery_status'));
         $deliver()->assertSessionHasNoErrors();
         $deliver()->assertSessionHasNoErrors();
         $this->assertEquals(2000, DB::table('stock_outs')->where('sale_id', $saleId)->sum('quantity_liters'));
         $this->assertSame(18000.0, $this->remaining($premium));
         $this->assertSame($before, $money());
-        $this->assertDatabaseHas('activity_logs', ['route_name' => 'driver.fuel-lifting.deliveries.status', 'user_id' => $a['driver']->id, 'succeeded' => false]);
+        $this->assertDatabaseHas('activity_logs', ['route_name' => 'dispatch.fuel-lifting.deliveries.status', 'user_id' => $a['dispatch']->id, 'succeeded' => false]);
     }
 
     public function test_a_database_error_while_recording_a_sale_shows_the_friendly_message_not_the_sql(): void

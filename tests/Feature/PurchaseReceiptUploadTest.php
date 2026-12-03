@@ -13,17 +13,17 @@ class PurchaseReceiptUploadTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_driver_uploads_withdrawal_receipt_for_assigned_lift_and_inventory_can_view_it(): void
+    public function test_dispatch_uploads_withdrawal_receipt_for_lift_and_inventory_can_view_it(): void
     {
         Storage::fake('local');
         $records = $this->baseHaulRecords();
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('withdrawal.png'),
                 'withdrawal_notes' => 'Received from depot dispatcher.',
             ])
-            ->assertRedirect(route('driver.fuel-lifting.hauled'));
+            ->assertRedirect(route('dispatch.fuel-lifting.hauled'));
 
         $haul = DB::table('hauls')->where('id', $records['haulId'])->first();
 
@@ -51,22 +51,22 @@ class PurchaseReceiptUploadTest extends TestCase
             ->assertSee('1 Uploaded')
             ->assertSee('Received from depot dispatcher.');
 
-        $this->actingAs($records['driver'])
-            ->get(route('driver.fuel-lifting.hauled'))
+        $this->actingAs($records['dispatchOfficer'])
+            ->get(route('dispatch.fuel-lifting'))
             ->assertOk()
-            ->assertSee('Withdrawal receipt: Uploaded')
-            ->assertSee('Received from depot dispatcher.')
-            ->assertSee('Replace Withdrawal Receipt');
+            ->assertSee('Replace Receipt')
+            ->assertSee('View Receipt')
+            ->assertSee('Remove Receipt');
     }
 
-    public function test_the_schedule_modal_uploads_in_the_background_and_the_driver_can_view_their_receipt(): void
+    public function test_the_schedule_modal_uploads_in_the_background_and_dispatch_can_view_their_receipt(): void
     {
         Storage::fake('local');
         $records = $this->baseHaulRecords();
 
         // Part 11: the modal posts with Accept: application/json and updates itself from the answer.
-        $response = $this->actingAs($records['driver'])
-            ->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $response = $this->actingAs($records['dispatchOfficer'])
+            ->postJson(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('withdrawal.png'),
                 'withdrawal_notes' => 'Depot copy.',
             ])
@@ -76,55 +76,45 @@ class PurchaseReceiptUploadTest extends TestCase
         $this->assertStringStartsWith(route('withdrawal-receipts.show', $records['haulId']).'?v=', $response->json('url'));
         $this->assertMatchesRegularExpression('/^[A-Z][a-z]{2} \d{2}, \d{4} \d{2}:\d{2} [AP]M$/', $response->json('uploaded_at'));
 
-        // Stored privately; the lift's driver can open it, another driver cannot.
+        // Stored privately; Dispatch and Admin can open it, a retired driver account cannot.
         $path = DB::table('hauls')->where('id', $records['haulId'])->value('withdrawal_receipt_path');
         Storage::disk('local')->assertExists($path);
-        $this->actingAs($records['driver'])->get(route('withdrawal-receipts.show', $records['haulId']))->assertOk();
-        $other = User::factory()->create(['role' => 'driver', 'status' => 'active']);
-        $this->actingAs($other)->get(route('withdrawal-receipts.show', $records['haulId']))->assertNotFound();
-
-        // The page renders the uploaded image with a full-size link.
-        $this->actingAs($records['driver'])->get(route('driver.fuel-lifting.hauled'))->assertOk()
-            ->assertSee('data-withdrawal-upload="'.$records['haulId'].'"', false)
-            ->assertSee('src="'.route('withdrawal-receipts.show', $records['haulId']).'?v=', false);
+        $this->actingAs($records['dispatchOfficer'])->get(route('withdrawal-receipts.show', $records['haulId']))->assertOk();
+        $this->actingAs($records['driver'])->get(route('withdrawal-receipts.show', $records['haulId']))->assertForbidden();
 
         // Errors come back as JSON for the modal to show (Part 26: a PDF is accepted, a text file named .pdf is not).
-        $this->actingAs($records['driver'])
-            ->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->postJson(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => UploadedFile::fake()->create('receipt.pdf', 10, 'text/plain'),
             ])
             ->assertStatus(422)->assertJsonValidationErrors('withdrawal_receipt');
-        $this->actingAs($other)
-            ->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), ['withdrawal_receipt' => $this->tinyImage('x.png')])
-            ->assertStatus(422)->assertJsonPath('errors.withdrawal_receipt.0', 'The selected lifting task is not assigned to your driver account or is not ready for receipt upload.');
     }
 
-    public function test_driver_upload_validates_image_type_size_ownership_and_lift_status(): void
+    public function test_dispatch_upload_validates_image_type_size_and_lift_status(): void
     {
         Storage::fake('local');
         $records = $this->baseHaulRecords(['status' => 'scheduled', 'hauled_at' => null]);
-        $otherDriver = User::factory()->create(['role' => 'driver', 'status' => 'active']);
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => UploadedFile::fake()->create('receipt.pdf', 10, 'application/pdf'),
             ])
             ->assertSessionHasErrors('withdrawal_receipt');
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->largeImage('large.png'),
             ])
             ->assertSessionHasErrors('withdrawal_receipt');
 
-        $this->actingAs($otherDriver)
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['driver'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('other.png'),
             ])
-            ->assertSessionHasErrors('withdrawal_receipt');
+            ->assertForbidden();
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('early.png'),
             ])
             ->assertSessionHasErrors('withdrawal_receipt');
@@ -156,10 +146,10 @@ class PurchaseReceiptUploadTest extends TestCase
             $records['haulId'] => ['first.png', 'First withdrawal'],
             $secondHaulId => ['second.png', 'Second withdrawal'],
         ] as $haulId => [$file, $notes]) {
-            $this->actingAs($records['driver'])->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
+            $this->actingAs($records['dispatchOfficer'])->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
                 'withdrawal_receipt' => $this->tinyImage($file),
                 'withdrawal_notes' => $notes,
-            ])->assertRedirect(route('driver.fuel-lifting.hauled'));
+            ])->assertRedirect(route('dispatch.fuel-lifting.hauled'));
         }
 
         $inventoryPage = $this->actingAs($records['inventoryOfficer'])->get(route('inventory-officer.inventory'));
@@ -175,11 +165,11 @@ class PurchaseReceiptUploadTest extends TestCase
         $this->actingAs($admin)->get(route('admin.inventory'))
             ->assertOk()->assertSee('View Receipts (2)')->assertSee('Second withdrawal');
 
-        $this->actingAs($records['inventoryOfficer'])->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['inventoryOfficer'])->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
             'withdrawal_receipt' => $this->tinyImage('forbidden.png'),
         ])->assertForbidden();
 
-        // Admin acts on behalf of the driver, and the upload is attributed to the admin.
+        // Admin also uploads and replaces receipts, attributed to the admin.
         $this->actingAs($admin)->post(route('admin.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
             'withdrawal_receipt' => $this->tinyImage('admin-replacement.png'),
         ])->assertRedirect(route('admin.fuel-lifting.hauled'));
@@ -191,19 +181,19 @@ class PurchaseReceiptUploadTest extends TestCase
         Storage::fake('local');
         $records = $this->baseHaulRecords();
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('old.png'),
             ]);
 
         $oldPath = DB::table('hauls')->where('id', $records['haulId'])->value('withdrawal_receipt_path');
 
-        $this->actingAs($records['driver'])
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
+        $this->actingAs($records['dispatchOfficer'])
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $records['haulId']), [
                 'withdrawal_receipt' => $this->tinyImage('new.png'),
                 'withdrawal_notes' => 'Updated note',
             ])
-            ->assertRedirect(route('driver.fuel-lifting.hauled'));
+            ->assertRedirect(route('dispatch.fuel-lifting.hauled'));
 
         $haul = DB::table('hauls')->where('id', $records['haulId'])->first();
 
@@ -281,7 +271,13 @@ class PurchaseReceiptUploadTest extends TestCase
             'updated_at' => now(),
         ], $overrides));
 
-        return array_merge($records, compact('driver', 'purchaseId', 'purchaseItemId', 'haulId'));
+        return array_merge($records, [
+            'driver' => $driver,
+            'dispatchOfficer' => User::factory()->create(['role' => 'dispatch_officer', 'status' => 'active']),
+            'purchaseId' => $purchaseId,
+            'purchaseItemId' => $purchaseItemId,
+            'haulId' => $haulId,
+        ]);
     }
 
     /**

@@ -101,21 +101,16 @@ class AdminUserManagementTest extends TestCase
         $this->actingAs($admin)
             ->post(route('admin.user-management.drivers.store'), [
                 'name' => 'New Driver',
-                'email' => 'new-driver@example.com',
                 'phone' => '09181234567',
-                'role' => 'driver',
                 'license_number' => 'N01-22-654321',
                 'status' => 'active',
-                'password' => 'password',
-                'password_confirmation' => 'password',
             ])
             ->assertRedirect(route('admin.user-management', ['tab' => 'drivers']));
 
-        $driver = User::where('email', 'new-driver@example.com')->firstOrFail();
+        $driver = User::where('name', 'New Driver')->firstOrFail();
 
         $this->assertSame('driver', $driver->role);
         $this->assertSame('approved', $driver->approval_status);
-        $this->assertTrue(Hash::check('password', $driver->password));
         $this->assertDatabaseHas('driver_profiles', [
             'user_id' => $driver->id,
             'driver_code' => 'DRV-'.str_pad((string) $driver->id, 6, '0', STR_PAD_LEFT),
@@ -188,20 +183,16 @@ class AdminUserManagementTest extends TestCase
         $this->actingAs($admin)
             ->patch(route('admin.user-management.drivers.update', $driver), [
                 'name' => 'Updated Driver',
-                'email' => 'updated-driver@example.com',
                 'phone' => '09176660000',
-                'role' => 'driver',
                 'license_number' => 'NEW-LICENSE',
                 'status' => 'active',
-                'password' => 'new-password',
-                'password_confirmation' => 'new-password',
             ])
             ->assertRedirect(route('admin.user-management', ['tab' => 'drivers']));
 
         $driver->refresh();
 
         $this->assertSame('Updated Driver', $driver->name);
-        $this->assertTrue(Hash::check('new-password', $driver->password));
+        $this->assertSame('09176660000', $driver->phone);
         $this->assertDatabaseHas('driver_profiles', [
             'user_id' => $driver->id,
             'driver_code' => 'DRV-000777',
@@ -386,7 +377,7 @@ class AdminUserManagementTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_admin_can_approve_and_reject_account_requests(): void
+    public function test_account_requests_tab_is_removed_and_old_urls_redirect_without_deleting_rows(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -403,55 +394,23 @@ class AdminUserManagementTest extends TestCase
             'password' => 'password',
         ]);
 
-        $rejected = User::factory()->create([
-            'name' => 'Rejected Driver',
-            'email' => 'rejected-driver@example.com',
-            'role' => 'driver',
-            'status' => 'active',
-            'approval_status' => 'pending',
-        ]);
-
         $this->actingAs($admin)
             ->get(route('admin.account-requests'))
-            ->assertRedirect(route('admin.user-management', ['tab' => 'account-requests']));
+            ->assertRedirect(route('admin.user-management'));
 
         $this->actingAs($admin)
             ->get(route('admin.user-management', ['tab' => 'account-requests']))
             ->assertOk()
-            ->assertSee('Pending Driver')
-            ->assertSee('pending-driver@example.com')
-            ->assertSee('Driver')
-            ->assertSee('Approve')
-            ->assertSee('Reject');
+            ->assertDontSee('data-tab-target="account-requests"', false)
+            ->assertDontSee('data-tab-panel="account-requests"', false);
 
         $this->actingAs($admin)
             ->patch(route('admin.account-requests.update', $pending), [
                 'approval_status' => 'approved',
-                'role' => 'admin',
-                'status' => 'inactive',
             ])
-            ->assertRedirect(route('admin.user-management', ['tab' => 'account-requests']));
+            ->assertRedirect(route('admin.user-management'));
 
-        $this->assertSame('approved', $pending->refresh()->approval_status);
-        $this->assertSame('driver', $pending->role);
-        $this->assertSame('active', $pending->status);
-
-        $this->post('/logout');
-
-        $this->post('/login', [
-            'username' => $pending->email,
-            'password' => 'password',
-        ])->assertRedirect(route('driver.fuel-lifting'));
-
-        $this->post('/logout');
-
-        $this->actingAs($admin)
-            ->patch(route('admin.account-requests.update', $rejected), [
-                'approval_status' => 'rejected',
-            ])
-            ->assertRedirect(route('admin.user-management', ['tab' => 'account-requests']));
-
-        $this->assertSame('rejected', $rejected->refresh()->approval_status);
+        $this->assertSame('pending', $pending->refresh()->approval_status);
     }
 
     public function test_only_admin_can_approve_or_reject_account_requests(): void
@@ -550,7 +509,7 @@ class AdminUserManagementTest extends TestCase
         $this->assertSame('dispatch_officer', $staff->refresh()->role);
     }
 
-    public function test_admin_can_change_staff_account_to_driver_without_duplicate_account(): void
+    public function test_staff_account_cannot_be_changed_to_driver(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -574,18 +533,12 @@ class AdminUserManagementTest extends TestCase
                 'password' => null,
                 'password_confirmation' => null,
             ])
-            ->assertRedirect(route('admin.user-management', ['tab' => 'drivers']));
+            ->assertSessionHasErrors('role');
 
-        $this->assertSame('driver', $staff->refresh()->role);
-        $this->assertSame(1, User::where('email', 'staff-to-driver@example.com')->count());
-        $this->assertDatabaseHas('driver_profiles', [
-            'user_id' => $staff->id,
-            'driver_code' => 'DRV-'.str_pad((string) $staff->id, 6, '0', STR_PAD_LEFT),
-            'status' => 'available',
-        ]);
+        $this->assertSame('sales_officer', $staff->refresh()->role);
     }
 
-    public function test_driver_can_be_changed_to_office_role_while_driver_profile_is_preserved(): void
+    public function test_driver_record_stays_driver_when_updated(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -611,22 +564,19 @@ class AdminUserManagementTest extends TestCase
         $this->actingAs($admin)
             ->patch(route('admin.user-management.drivers.update', $driver), [
                 'name' => 'Driver History',
-                'email' => 'driver-history@example.com',
                 'phone' => null,
                 'role' => 'inventory_officer',
                 'license_number' => 'KEEP-ME',
                 'status' => 'active',
-                'password' => null,
-                'password_confirmation' => null,
             ])
-            ->assertRedirect(route('admin.user-management', ['tab' => 'office']));
+            ->assertRedirect(route('admin.user-management', ['tab' => 'drivers']));
 
-        $this->assertSame('inventory_officer', $driver->refresh()->role);
+        $this->assertSame('driver', $driver->refresh()->role);
         $this->assertDatabaseHas('driver_profiles', [
             'user_id' => $driver->id,
             'driver_code' => 'DRV-HISTORY',
             'license_number' => 'KEEP-ME',
-            'status' => 'inactive',
+            'status' => 'available',
         ]);
     }
 

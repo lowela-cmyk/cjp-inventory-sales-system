@@ -100,10 +100,10 @@ class AdminFullAccessTest extends TestCase
         ])->assertRedirect(route('admin.fuel-lifting'));
         $this->assertDatabaseHas('hauls', ['id' => $haulId, 'truck_id' => $otherTruck]);
 
-        // Driver actions on behalf of the driver (status + withdrawal receipt), attributed to the admin.
+        // Lift status + withdrawal receipt from admin fuel-lifting, attributed to the admin.
         foreach (['in_transit', 'lifted'] as $status) {
-            $this->actingAs($r['admin'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), [
-                'idempotency_key' => (string) Str::uuid(), 'lifting_status' => $status,
+            $this->actingAs($r['admin'])->patch(route('admin.fuel-lifting.hauls.status', $haulId), [
+                'idempotency_key' => (string) Str::uuid(), 'status' => $status,
             ])->assertSessionHasNoErrors()->assertRedirect(route('admin.fuel-lifting'));
         }
         $this->assertDatabaseHas('hauls', ['id' => $haulId, 'status' => 'lifted', 'status_updated_by' => $r['admin']->id]);
@@ -116,7 +116,7 @@ class AdminFullAccessTest extends TestCase
 
         $this->actingAs($r['admin'])->get(route('admin.fuel-lifting'))
             ->assertOk()
-            ->assertSee('Withdrawal receipts (on behalf of the driver)')
+            ->assertSee('Withdrawal receipts')
             ->assertSee('by '.$r['admin']->name);
 
         // Cancel a second lift.
@@ -136,19 +136,19 @@ class AdminFullAccessTest extends TestCase
     {
         $r = $this->records();
 
-        foreach (['admin.dashboard', 'admin.inventory', 'admin.ledger', 'admin.fuel-lifting', 'admin.fuel-lifting.trucks', 'admin.sales', 'admin.sales.customers',
+        foreach (['admin.dashboard', 'admin.inventory', 'admin.ledger', 'admin.fuel-lifting', 'admin.fuel-lifting.trucks', 'admin.fuel-lifting.deliveries', 'admin.sales', 'admin.sales.customers',
             'admin.alerts', 'admin.user-management',
-            'inventory-officer.inventory', 'sales-officer.sales', 'dispatch.fuel-lifting', 'dispatch.fuel-lifting.trucks', 'driver.fuel-lifting'] as $route) {
+            'inventory-officer.inventory', 'sales-officer.sales', 'dispatch.fuel-lifting', 'dispatch.fuel-lifting.trucks', 'dispatch.fuel-lifting.deliveries'] as $route) {
             $this->actingAs($r['admin'])->get(route($route))->assertOk();
         }
         $this->actingAs($r['admin'])->get(route('admin.account-requests'))
-            ->assertRedirect(route('admin.user-management', ['tab' => 'account-requests']));
+            ->assertRedirect(route('admin.user-management'));
 
         $restricted = [
             'driver' => ['/admin/dashboard', '/admin/sales', '/inventory-officer/inventory', '/sales-officer/sales', '/dispatch/fuel-lifting'],
-            'sales_officer' => ['/admin/dashboard', '/dispatch/fuel-lifting', '/inventory-officer/inventory', '/driver/fuel-lifting'],
-            'inventory_officer' => ['/admin/inventory', '/sales-officer/sales', '/dispatch/fuel-lifting', '/driver/fuel-lifting'],
-            'dispatch_officer' => ['/admin/fuel-lifting', '/sales-officer/sales', '/inventory-officer/inventory', '/driver/fuel-lifting'],
+            'sales_officer' => ['/admin/dashboard', '/dispatch/fuel-lifting', '/inventory-officer/inventory'],
+            'inventory_officer' => ['/admin/inventory', '/sales-officer/sales', '/dispatch/fuel-lifting'],
+            'dispatch_officer' => ['/admin/fuel-lifting', '/sales-officer/sales', '/inventory-officer/inventory'],
         ];
         foreach ($restricted as $role => $urls) {
             $user = User::factory()->create(['role' => $role, 'status' => 'active', 'approval_status' => 'approved']);
@@ -157,14 +157,11 @@ class AdminFullAccessTest extends TestCase
             }
         }
 
-        // A driver still cannot act on another driver's lift, and a dispatch officer cannot upload receipts as admin.
+        // A driver session hitting retired /driver/* redirects to login; dispatch officer still cannot upload via admin.* route.
         $itemId = $this->purchaseItem($r, 'PUR-OTHER', 1000);
         $haulId = $this->haul($r, $itemId, 1000, 'scheduled');
-        $otherDriver = User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved']);
-        $this->actingAs($otherDriver)->from(route('driver.fuel-lifting'))->patch(route('driver.fuel-lifting.hauls.status', $haulId), [
-            'idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'in_transit',
-        ])->assertSessionHasErrors('lifting');
-        $this->assertDatabaseHas('hauls', ['id' => $haulId, 'status' => 'scheduled']);
+        $driver = User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved']);
+        $this->actingAs($driver)->get('/driver/fuel-lifting')->assertRedirect(route('login'));
         $dispatch = User::factory()->create(['role' => 'dispatch_officer', 'status' => 'active', 'approval_status' => 'approved']);
         $this->actingAs($dispatch)->post(route('admin.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [])->assertForbidden();
     }

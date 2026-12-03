@@ -218,11 +218,11 @@ class Part24FixesTest extends AuditTestCase
         $this->assertEquals(1000, DB::table('stock_outs')->where('sale_id', $saleId)->where('status', 'released')->sum('quantity_liters'));
         $this->assertSame(1, DB::table('stock_outs')->where('sale_id', $saleId)->count());
 
-        // Delivered is final, and the driver sees the same status.
+        // Delivered is final, and Dispatch sees the same status on the Deliveries tab.
         $this->actingAs($a['sales'])->from(route('sales-officer.sales'))->patch(route('sales-officer.sales.garage-delivery.update', $saleId), ['garage_delivery_status' => 'pending'])
             ->assertSessionHasErrors(['garage_delivery_status' => 'A delivered sale cannot be moved back because its inventory was already released.']);
         $this->assertStringNotContainsString(route('sales-officer.sales.garage-delivery.update', $saleId), $this->actingAs($a['sales'])->get(route('sales-officer.sales'))->getContent());
-        $this->assertSame('delivered', collect($this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId)['delivery_status']);
+        $this->assertSame('delivered', collect($this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->viewData('deliveryRows'))->firstWhere('id', $saleId)['delivery_status']);
     }
 
     public function test_the_dropdown_is_for_garage_orders_only_and_the_driver_still_updates_their_delivery(): void
@@ -390,10 +390,10 @@ class Part24FixesTest extends AuditTestCase
         $disk->shouldReceive('delete')->andReturn(true);
         Storage::shouldReceive('disk')->with('local')->andReturn($disk);
 
-        $this->actingAs($a['driver'])->from(route('driver.fuel-lifting.hauled'))
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.jpg', 600, 800)])
+        $this->actingAs($a['dispatch'])->from(route('dispatch.fuel-lifting.hauled'))
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.jpg', 600, 800)])
             ->assertSessionHasErrors('withdrawal_receipt')->assertSessionMissing('status');
-        $this->actingAs($a['driver'])->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.jpg', 600, 800)])
+        $this->actingAs($a['dispatch'])->postJson(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.jpg', 600, 800)])
             ->assertStatus(500)->assertJsonPath('errors.withdrawal_receipt.0', fn (string $message): bool => str_contains($message, 'could not be saved on the server'));
         $haul = DB::table('hauls')->where('id', $haulId)->first();
         $this->assertSame([null, null], [$haul->withdrawal_receipt_path, $haul->withdrawal_receipt_uploaded_at]);
@@ -408,7 +408,7 @@ class Part24FixesTest extends AuditTestCase
         $haulId = $this->lastHaulId();
         $this->completeLift($a, $haulId);
 
-        $this->actingAs($a['driver'])->postJson(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.png', 600, 800)])
+        $this->actingAs($a['dispatch'])->postJson(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), ['withdrawal_receipt' => UploadedFile::fake()->image('receipt.png', 600, 800)])
             ->assertOk()->assertJsonPath('message', 'Withdrawal receipt uploaded successfully.');
         $path = (string) DB::table('hauls')->where('id', $haulId)->value('withdrawal_receipt_path');
         $this->assertStringStartsWith('withdrawal-receipts/', $path);

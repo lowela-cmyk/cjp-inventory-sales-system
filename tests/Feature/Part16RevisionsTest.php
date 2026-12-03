@@ -210,7 +210,7 @@ class Part16RevisionsTest extends AuditTestCase
         $premium = $this->purchaseLine($a, 'PREM', 20000);
         $this->scheduleLift($a, [['purchase_item_id' => $premium, 'quantity_liters' => 10000]])->assertSessionHasNoErrors();
         $haulId = $this->lastHaulId();
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'lifting_status' => 'in_transit'])->assertSessionHasNoErrors();
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => (string) Str::uuid(), 'status' => 'in_transit'])->assertSessionHasNoErrors();
 
         $page = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk()->getContent();
         $this->assertStringNotContainsString('dispatch-haul-'.$haulId.'-edit', $page);

@@ -63,12 +63,13 @@ class PurchaseReceiptStatusTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $this->actingAs($driver)
-            ->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
+        $dispatch = User::factory()->create(['role' => 'dispatch_officer', 'status' => 'active']);
+        $this->actingAs($dispatch)
+            ->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
                 'withdrawal_receipt' => $this->tinyImage('withdrawal.png'),
                 'withdrawal_notes' => 'Driver uploaded withdrawal.',
             ])
-            ->assertRedirect(route('driver.fuel-lifting.hauled'));
+            ->assertRedirect(route('dispatch.fuel-lifting.hauled'));
 
         $this->actingAs($records['inventoryOfficer'])
             ->get(route('inventory-officer.inventory'))

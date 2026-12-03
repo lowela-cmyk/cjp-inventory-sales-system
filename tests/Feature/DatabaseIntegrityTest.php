@@ -100,7 +100,7 @@ class DatabaseIntegrityTest extends TestCase
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $sale['saleId'])->count());
 
         $this->driverDelivery($sale['saleId'], ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $stockOut = DB::table('stock_outs')->where('sale_id', $sale['saleId'])->first();
 

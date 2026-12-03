@@ -38,28 +38,40 @@ class AuthController extends Controller
     /** Checked when the username matches no account, so a miss takes as long as a wrong password (bcrypt of a random string). */
     private const DUMMY_PASSWORD_HASH = '$2y$12$Vn0p4nH8T6vQdLq1k2uYNe0jSxD9o9l0b6r5m8F1mVq3nW7c2yE5a';
 
-    public function showLogin(): View|RedirectResponse
+    public function showLogin(Request $request): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            if (Auth::user()->role !== 'driver') {
+                return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            }
+
+            $this->logoutDriverSession($request);
         }
 
         return view('auth.login');
     }
 
-    public function showRegister(): RedirectResponse
+    public function showRegister(Request $request): RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            if (Auth::user()->role !== 'driver') {
+                return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            }
+
+            $this->logoutDriverSession($request);
         }
 
         return redirect()->route('login');
     }
 
-    public function showForgotPassword(): View|RedirectResponse
+    public function showForgotPassword(Request $request): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            if (Auth::user()->role !== 'driver') {
+                return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            }
+
+            $this->logoutDriverSession($request);
         }
 
         return view('auth.forgot-password');
@@ -69,7 +81,11 @@ class AuthController extends Controller
     {
         $user = $request->user()?->fresh();
 
-        abort_unless($user && $user->status === 'active' && $user->approval_status === 'approved', 403);
+        if (! $user || $user->role === 'driver' || $user->status !== 'active' || $user->approval_status !== 'approved') {
+            $this->logoutDriverSession($request);
+
+            return redirect()->route('login');
+        }
 
         Auth::setUser($user);
 
@@ -83,6 +99,7 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', $data['email'])
+            ->where('role', '!=', 'driver')
             ->where('status', 'active')
             ->where('approval_status', 'approved')
             ->first();
@@ -156,7 +173,7 @@ class AuthController extends Controller
 
         $passwordMatches = Hash::check($credentials['password'], $user ? $user->password : self::DUMMY_PASSWORD_HASH);
 
-        if (! $user || ! $passwordMatches || $user->status !== 'active') {
+        if (! $user || ! $passwordMatches || $user->status !== 'active' || $user->role === 'driver') {
             return $this->failedLogin($request, $keys, 'The provided credentials do not match an active account.');
         }
 
@@ -285,16 +302,24 @@ class AuthController extends Controller
     public function register(Request $request): RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            if (Auth::user()->role !== 'driver') {
+                return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            }
+
+            $this->logoutDriverSession($request);
         }
 
         return redirect()->route('login');
     }
 
-    public function showResetPassword(): View|RedirectResponse
+    public function showResetPassword(Request $request): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            if (Auth::user()->role !== 'driver') {
+                return redirect()->route($this->dashboardRouteFor(Auth::user()->role));
+            }
+
+            $this->logoutDriverSession($request);
         }
 
         return view('auth.reset-password');
@@ -313,6 +338,7 @@ class AuthController extends Controller
             ->first();
 
         $user = User::where('email', $data['email'])
+            ->where('role', '!=', 'driver')
             ->where('status', 'active')
             ->where('approval_status', 'approved')
             ->first();
@@ -377,6 +403,13 @@ class AuthController extends Controller
             ->with('toast_context', 'logout');
     }
 
+    private function logoutDriverSession(Request $request): void
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+    }
+
     /**
      * @param  'admin'|'inventory_officer'|'sales_officer'|'dispatch_officer'|'driver'  $role  users.role is this enum
      */
@@ -387,7 +420,7 @@ class AuthController extends Controller
             'inventory_officer' => 'inventory-officer.inventory',
             'sales_officer' => 'sales-officer.sales',
             'dispatch_officer' => 'dispatch.fuel-lifting',
-            'driver' => 'driver.fuel-lifting',
+            default => 'login',
         };
     }
 }

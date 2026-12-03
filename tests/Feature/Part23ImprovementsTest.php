@@ -92,8 +92,7 @@ class Part23ImprovementsTest extends TestCase
             'admin' => ['admin.inventory' => 'purchases', 'admin.inventory.stock-in' => 'stockIn', 'admin.inventory.stock-out' => 'stockOut', 'admin.ledger' => 'ledgerPages', 'admin.fuel-lifting' => 'haulPages', 'admin.sales' => 'sales', 'admin.sales.customers' => 'customers', 'admin.user-management' => 'staff'],
             'inventory_officer' => ['inventory-officer.inventory' => 'purchases', 'inventory-officer.ledger' => 'ledgerPages'],
             'sales_officer' => ['sales-officer.sales' => 'sales', 'sales-officer.sales.customers' => 'customers'],
-            'driver' => ['driver.fuel-lifting' => 'schedulePages', 'driver.fuel-lifting.hauled' => 'hauledPages', 'driver.fuel-lifting.deliveries' => 'deliveryPages'],
-            'dispatch_officer' => ['dispatch.fuel-lifting' => 'haulPages', 'dispatch.ledger' => 'ledgerPages'],
+            'dispatch_officer' => ['dispatch.fuel-lifting' => 'haulPages', 'dispatch.fuel-lifting.deliveries' => 'deliveryPages', 'dispatch.ledger' => 'ledgerPages'],
         ];
         foreach ($cases as $role => $routes) {
             $this->actingAs($this->actor($role));

@@ -91,8 +91,8 @@ class DriverDeliveryController extends Controller
         ]);
 
         $actorId = (int) $request->user()->id;
-        // Admin uploads on behalf of the assigned driver; a driver may only upload for their own lift.
-        $actingForDriver = $request->user()->role === 'admin';
+        $actingForDriver = in_array($request->user()->role, ['admin', 'dispatch_officer'], true);
+        $redirectRoute = $request->user()->role === 'admin' ? 'admin.fuel-lifting.hauled' : 'dispatch.fuel-lifting.hauled';
         $row = $this->receiptLift($haul, $actorId, $actingForDriver);
 
         if (! $row) {
@@ -159,18 +159,19 @@ class DriverDeliveryController extends Controller
         }
 
         return redirect()
-            ->route($actingForDriver ? 'admin.fuel-lifting.hauled' : 'driver.fuel-lifting.hauled')
+            ->route($redirectRoute)
             ->with('status', 'Withdrawal receipt uploaded successfully.');
     }
 
     /**
-     * Part 20 #1: remove a lift's withdrawal receipt (the assigned driver for their own lift, or Admin). The lift keeps
+     * Part 20 #1: remove a lift's withdrawal receipt (Dispatch or Admin). The lift keeps
      * its quantity, truck, driver and dates; only the receipt reference and its file go. The request itself is kept in
      * activity_logs (RecordActivity), so the removal stays auditable.
      */
     public function destroyWithdrawalReceipt(Request $request, int $haul): RedirectResponse|JsonResponse
     {
-        $actingForDriver = $request->user()->role === 'admin';
+        $actingForDriver = in_array($request->user()->role, ['admin', 'dispatch_officer'], true);
+        $redirectRoute = $request->user()->role === 'admin' ? 'admin.fuel-lifting.hauled' : 'dispatch.fuel-lifting.hauled';
         $row = $this->receiptLift($haul, (int) $request->user()->id, $actingForDriver);
         $message = 'There is no withdrawal receipt to remove on this lift.';
 
@@ -203,7 +204,7 @@ class DriverDeliveryController extends Controller
         }
 
         return redirect()
-            ->route($actingForDriver ? 'admin.fuel-lifting.hauled' : 'driver.fuel-lifting.hauled')
+            ->route($redirectRoute)
             ->with('status', 'Withdrawal receipt removed.');
     }
 

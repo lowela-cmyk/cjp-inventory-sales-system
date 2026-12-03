@@ -59,12 +59,4 @@ return [
             ['route' => 'dispatch.alerts', 'module' => 'alerts', 'label' => 'Alerts', 'short' => 'Alerts', 'icon' => 'alerts', 'alerts' => true, 'bar' => 3],
         ],
     ],
-
-    'driver' => [
-        'label' => 'Driver navigation',
-        'nav_class' => 'driver-nav',
-        'items' => [
-            ['route' => 'driver.fuel-lifting', 'module' => 'fuel-lifting', 'label' => 'Fuel Lifting', 'short' => 'Lifting', 'icon' => 'truck', 'bar' => 1],
-        ],
-    ],
 ];

@@ -132,11 +132,11 @@ class FollowupsTest extends AuditTestCase
 
         foreach (ModuleActivityService::ROLE_MODULES as $role => $modules) {
             $userId = $role === 'admin' ? $legacyId : (int) DB::table('users')->where('role', $role)->value('id');
-            $this->assertEqualsCanonicalizing($modules, DB::table('user_module_views')->where('user_id', $userId)->pluck('module')->all(), $role);
+            $this->assertSame([], array_diff($modules, DB::table('user_module_views')->where('user_id', $userId)->pluck('module')->all()), $role);
         }
         $this->assertSame(7, DB::table('user_module_views')->where('user_id', $legacyId)->whereNotNull('last_viewed_at')->count());
 
-        foreach (['admin' => User::find($legacyId), 'inventory' => $a['inventory'], 'sales' => $a['sales'], 'dispatch' => $a['dispatch'], 'driver' => $a['driver']] as $user) {
+        foreach (['admin' => User::find($legacyId), 'inventory' => $a['inventory'], 'sales' => $a['sales'], 'dispatch' => $a['dispatch']] as $user) {
             $this->assertSame([], $this->unseen($user), $user->role);
         }
     }
@@ -148,29 +148,29 @@ class FollowupsTest extends AuditTestCase
         $this->travel(1)->seconds();
 
         $newcomer = User::factory()->create(['role' => 'admin', 'status' => 'active', 'approval_status' => 'approved']);
-        $this->assertSame(7, DB::table('user_module_views')->where('user_id', $newcomer->id)->count());
+        $this->assertSame(6, DB::table('user_module_views')->where('user_id', $newcomer->id)->count());
         $this->actingAs($newcomer)->get(route('admin.dashboard'))->assertOk()->assertDontSee('data-nav-dot', false);
 
-        // A self-registered user approved later starts fresh from the approval.
+        // An account approved via User model starts fresh from the approval.
         $pending = User::factory()->create(['role' => 'sales_officer', 'status' => 'active', 'approval_status' => 'pending']);
         $this->travel(5)->minutes();
         $this->sale($a, 10);
         $this->travel(1)->minutes();
-        $this->actingAs($a['admin'])->patch(route('admin.account-requests.update', $pending->id), ['approval_status' => 'approved'])->assertSessionHasNoErrors();
+        $pending->forceFill(['approval_status' => 'approved'])->save();
         $this->assertSame([], $this->unseen($pending->fresh()));
     }
 
     public function test_new_records_raise_dots_only_for_the_roles_that_can_see_them_and_opening_clears(): void
     {
         $a = $this->actors();
-        $users = ['admin' => $a['admin'], 'inventory' => $a['inventory'], 'sales' => $a['sales'], 'dispatch' => $a['dispatch'], 'driver' => $a['driver']];
+        $users = ['admin' => $a['admin'], 'inventory' => $a['inventory'], 'sales' => $a['sales'], 'dispatch' => $a['dispatch']];
         foreach ($users as $user) {
             $this->assertSame([], $this->unseen($user));
         }
 
         $this->travel(1)->minutes();
         $itemId = $this->purchase($a);
-        $this->assertDots($users, ['admin' => ['inventory', 'ledger'], 'inventory' => ['inventory', 'ledger'], 'sales' => [], 'dispatch' => ['ledger'], 'driver' => []]);
+        $this->assertDots($users, ['admin' => ['inventory', 'ledger'], 'inventory' => ['inventory', 'ledger'], 'sales' => [], 'dispatch' => ['ledger']]);
 
         $this->actingAs($a['inventory'])->get(route('inventory-officer.inventory'))->assertOk()->assertDontSee('data-nav-dot="inventory"', false);
         $this->assertNotContains('inventory', $this->unseen($a['inventory']));
@@ -178,17 +178,17 @@ class FollowupsTest extends AuditTestCase
         $this->clearAll($a);
         $this->travel(1)->minutes();
         $this->sale($a, 10);
-        $this->assertDots($users, ['admin' => ['sales'], 'inventory' => [], 'sales' => ['sales'], 'dispatch' => [], 'driver' => []]);
+        $this->assertDots($users, ['admin' => ['sales'], 'inventory' => [], 'sales' => ['sales'], 'dispatch' => []]);
 
         $this->clearAll($a);
         $this->travel(1)->minutes();
         DB::table('hauls')->insert(['haul_code' => 'LFT-FU', 'purchase_id' => DB::table('purchase_items')->where('id', $itemId)->value('purchase_id'), 'purchase_item_id' => $itemId, 'depot_id' => $a['depot'], 'fuel_type_id' => $a['fuel'], 'truck_id' => $a['truck'], 'driver_user_id' => $a['driver']->id, 'scheduled_at' => now(), 'quantity_liters' => 100, 'status' => 'scheduled', 'created_at' => now(), 'updated_at' => now()]);
-        $this->assertDots($users, ['admin' => ['ledger', 'fuel-lifting'], 'inventory' => ['ledger'], 'sales' => [], 'dispatch' => ['ledger', 'fuel-lifting'], 'driver' => ['fuel-lifting']]);
+        $this->assertDots($users, ['admin' => ['ledger', 'fuel-lifting'], 'inventory' => ['ledger'], 'sales' => [], 'dispatch' => ['ledger', 'fuel-lifting']]);
 
         $this->clearAll($a);
         $this->travel(1)->minutes();
         DB::table('alerts')->insert(['alert_code' => 'ALT-FU', 'type' => 'payment', 'severity' => 'warning', 'title' => 'Payment alert', 'message' => 'x', 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
-        $this->assertDots($users, ['admin' => ['alerts'], 'inventory' => [], 'sales' => ['alerts'], 'dispatch' => [], 'driver' => []]);
+        $this->assertDots($users, ['admin' => ['alerts'], 'inventory' => [], 'sales' => ['alerts'], 'dispatch' => []]);
 
         $this->actingAs($a['sales'])->get(route('sales-officer.alerts'))->assertOk()->assertDontSee('data-nav-dot', false);
         $this->assertSame([], $this->unseen($a['sales']));
@@ -221,7 +221,7 @@ class FollowupsTest extends AuditTestCase
     private function clearAll(array $a): void
     {
         $this->travel(1)->seconds();
-        foreach (['admin', 'inventory', 'sales', 'dispatch', 'driver'] as $key) {
+        foreach (['admin', 'inventory', 'sales', 'dispatch'] as $key) {
             app(ModuleActivityService::class)->markAllViewed($a[$key]);
         }
     }

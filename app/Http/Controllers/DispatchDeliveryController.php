@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Rules\ApprovedFuelType;
+use App\Services\DriverSaleDeliveryService;
 use App\Services\GarageStockService;
 use App\Services\IdempotencyService;
 use App\Services\LiftAllocationService;
@@ -35,14 +36,15 @@ class DispatchDeliveryController extends Controller
         private readonly TruckAvailabilityService $truckAvailability,
         private readonly LiftAllocationService $liftAllocations,
         private readonly PurchaseStockService $purchaseStock,
-        private readonly RecordCodeService $codes
+        private readonly RecordCodeService $codes,
+        private readonly DriverSaleDeliveryService $deliveries
     ) {}
 
     private const ACTIVE_HAUL_STATUSES = ['scheduled', 'in_transit', 'lifted'];
 
     public function index(Request $request, string $state = 'schedule'): View
     {
-        $activeTab = in_array($state, ['hauled', 'trucks', 'garage'], true) ? $state : 'schedule';
+        $activeTab = in_array($state, ['hauled', 'deliveries', 'trucks', 'garage'], true) ? $state : 'schedule';
         // Part 13: the Garage tab filters garage lots (fuel, tank, date unloaded).
         $garageData = $activeTab === 'garage'
             ? $request->validate([
@@ -61,7 +63,7 @@ class DispatchDeliveryController extends Controller
                 'status' => ['nullable', Rule::in(TruckAvailabilityService::DISPLAY_STATUSES)],
             ])
             : [];
-        $data = in_array($activeTab, ['trucks', 'garage'], true) ? [] : $request->validate([
+        $data = in_array($activeTab, ['deliveries', 'trucks', 'garage'], true) ? [] : $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['scheduled', 'in_transit', 'lifted', 'completed', 'cancelled'])],
             'fuel_type_id' => [
@@ -82,13 +84,22 @@ class DispatchDeliveryController extends Controller
             'lift_date_from' => $liftDates['from'],
             'lift_date_to' => $liftDates['to'],
         ];
-        $rows = in_array($activeTab, ['trucks', 'garage'], true) ? collect() : $this->haulRows($search === '' ? null : $search, $filters + ['page_tab' => $activeTab]);
+        $rows = in_array($activeTab, ['deliveries', 'trucks', 'garage'], true) ? collect() : $this->haulRows($search === '' ? null : $search, $filters + ['page_tab' => $activeTab]);
+        $deliveryFilters = $activeTab === 'deliveries' ? $request->validate(['search' => ['nullable', 'string', 'max:100']]) : [];
+        $deliverySearch = trim((string) ($deliveryFilters['search'] ?? '')) ?: null;
+        $deliveryPages = \App\Support\TablePagination::collection(
+            $activeTab === 'deliveries' ? $this->deliveries->rows(null, $deliverySearch) : collect(),
+            'dispatch_deliveries_page'
+        );
 
         $truckSearch = trim((string) ($truckFilters['search'] ?? ''));
 
         return view('dispatch.fuel-lifting', [
             'activeTab' => $activeTab,
             'haulPages' => $this->haulPages,
+            'deliveryPages' => $deliveryPages,
+            'deliveryRows' => $deliveryPages->getCollection(),
+            'deliverySearch' => $deliverySearch,
             'search' => $search === '' ? null : $search,
             'truckDirectory' => $truckDirectory = $this->truckAvailability->directory($truckSearch, $truckFilters['status'] ?? null),
             // Part 26: what is inside each truck, per Purchase ID (lifted fuel not yet delivered or unloaded).

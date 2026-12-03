@@ -35,8 +35,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [AuthController::class, 'redirectToDashboard'])->name('dashboard');
     Route::get('/home', [AuthController::class, 'redirectToDashboard'])->name('home.dashboard');
     Route::get('/withdrawal-receipts/{haul}', [InventoryOfficerPurchaseController::class, 'withdrawalReceipt'])
-        // Part 11: the driver of the lift may view the receipt they uploaded (checked in the controller).
-        ->middleware('role:admin,inventory_officer,driver')
+        ->middleware('role:admin,dispatch_officer,inventory_officer')
         ->name('withdrawal-receipts.show');
 
     Route::redirect('/admin', '/admin/dashboard')->middleware('role:admin')->name('admin.shortcut');
@@ -63,12 +62,13 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/inventory/garage', [InventoryOfficerPurchaseController::class, 'index'])->defaults('state', 'garage')->name('inventory.garage');
         Route::get('/ledger', InventoryOfficerLedgerController::class)->name('ledger');
         Route::get('/ledger/transactions', InventoryOfficerLedgerController::class)->defaults('state', 'transactions')->name('ledger.transactions');
-        // Admin works the full Dispatch page (schedule, edit truck, status, on-behalf driver receipts).
+        // Admin works the full Dispatch page (schedule, edit truck, status, deliveries, receipts).
         Route::get('/fuel-lifting', [DispatchDeliveryController::class, 'index'])->name('fuel-lifting');
         Route::get('/fuel-lifting/hauled', [DispatchDeliveryController::class, 'index'])->defaults('state', 'hauled')->name('fuel-lifting.hauled');
+        Route::get('/fuel-lifting/deliveries', [DispatchDeliveryController::class, 'index'])->defaults('state', 'deliveries')->name('fuel-lifting.deliveries');
+        Route::patch('/fuel-lifting/deliveries/{sale}/status', [DriverSaleDeliveryController::class, 'updateStatus'])->name('fuel-lifting.deliveries.status');
         Route::post('/fuel-lifting/hauls', [DispatchDeliveryController::class, 'store'])->name('fuel-lifting.hauls.store');
         Route::post('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'storeWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.store');
-        // Part 20 #1: remove a lift's withdrawal receipt (Admin, or the assigned driver for their own lift).
         Route::delete('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'destroyWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.destroy');
         // Trucks is a tab of Fuel Lifting; the old page URL keeps working.
         Route::get('/fuel-lifting/trucks', [DispatchDeliveryController::class, 'index'])->defaults('state', 'trucks')->name('fuel-lifting.trucks');
@@ -122,6 +122,8 @@ Route::middleware(['auth'])->group(function () {
     Route::redirect('/dispatch', '/dispatch/fuel-lifting')->middleware('role:dispatch_officer')->name('dispatch.shortcut');
     Route::prefix('dispatch')->name('dispatch.')->middleware('role:dispatch_officer')->group(function () {
         Route::get('/fuel-lifting', [DispatchDeliveryController::class, 'index'])->name('fuel-lifting');
+        Route::get('/fuel-lifting/deliveries', [DispatchDeliveryController::class, 'index'])->defaults('state', 'deliveries')->name('fuel-lifting.deliveries');
+        Route::patch('/fuel-lifting/deliveries/{sale}/status', [DriverSaleDeliveryController::class, 'updateStatus'])->name('fuel-lifting.deliveries.status');
         // Trucks is a tab of Fuel Lifting; the old page URL keeps working.
         Route::get('/fuel-lifting/trucks', [DispatchDeliveryController::class, 'index'])->defaults('state', 'trucks')->name('fuel-lifting.trucks');
         Route::get('/fuel-lifting/garage', [DispatchDeliveryController::class, 'index'])->defaults('state', 'garage')->name('fuel-lifting.garage');
@@ -130,6 +132,8 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/trucks/{truck}', [TruckController::class, 'update'])->name('trucks.update');
         Route::patch('/trucks/{truck}/status', [TruckController::class, 'toggleStatus'])->name('trucks.status');
         Route::post('/fuel-lifting/hauls', [DispatchDeliveryController::class, 'store'])->name('fuel-lifting.hauls.store');
+        Route::post('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'storeWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.store');
+        Route::delete('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'destroyWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.destroy');
         Route::patch('/fuel-lifting/hauls/{haul}/truck', [HaulTruckAssignmentController::class, 'update'])->name('fuel-lifting.hauls.truck');
         // Part 16 #4: edit a lift while it is still Scheduled.
         Route::patch('/fuel-lifting/hauls/{haul}/lift', [DispatchDeliveryController::class, 'updateLift'])->name('fuel-lifting.hauls.lift');
@@ -191,19 +195,14 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/alerts/{alert}/view', [AdminMonitoringController::class, 'viewAlert'])->name('alerts.view');
     });
 
-    Route::redirect('/driver', '/driver/fuel-lifting')->middleware('role:driver')->name('driver.shortcut');
-    Route::prefix('driver')->name('driver.')->middleware('role:driver')->group(function () {
-        Route::get('/fuel-lifting', [DriverDeliveryController::class, 'index'])->name('fuel-lifting');
-        Route::patch('/fuel-lifting/hauls/{haul}/status', [DriverLiftingStatusController::class, 'updateStatus'])->name('fuel-lifting.hauls.status');
-        Route::post('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'storeWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.store');
-        // Part 20 #1: remove a lift's withdrawal receipt (Admin, or the assigned driver for their own lift).
-        Route::delete('/fuel-lifting/hauls/{haul}/withdrawal-receipt', [DriverDeliveryController::class, 'destroyWithdrawalReceipt'])->name('fuel-lifting.hauls.withdrawal-receipt.destroy');
-        Route::get('/fuel-lifting/hauled', [DriverDeliveryController::class, 'index'])->defaults('state', 'hauled')->name('fuel-lifting.hauled');
-        // Part 21 #1: the orders this driver delivers. Only the assigned driver may move their delivery status (the
-        // controller refuses every other account, Admin included).
-        Route::get('/fuel-lifting/deliveries', [DriverDeliveryController::class, 'index'])->defaults('state', 'deliveries')->name('fuel-lifting.deliveries');
-        Route::patch('/fuel-lifting/deliveries/{sale}/status', [DriverSaleDeliveryController::class, 'updateStatus'])->name('fuel-lifting.deliveries.status');
-        Route::get('/fuel-lifting/no-schedule', [DriverDeliveryController::class, 'index'])->defaults('state', 'no-schedule')->name('fuel-lifting.no-schedule');
-        Route::get('/fuel-lifting/no-hauled', [DriverDeliveryController::class, 'index'])->defaults('state', 'no-hauled')->name('fuel-lifting.no-hauled');
-    });
 });
+
+Route::any('/driver/{any?}', function (Request $request) {
+    if (\Illuminate\Support\Facades\Auth::user()?->role === 'driver') {
+        \Illuminate\Support\Facades\Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+    }
+
+    return redirect()->route('login');
+})->where('any', '.*')->name('driver.shortcut');

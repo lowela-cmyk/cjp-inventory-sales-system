@@ -22,7 +22,6 @@ class CompliancePhase3Test extends TestCase
             'inventory_officer' => ['inventory-officer.inventory'],
             'sales_officer' => ['sales-officer.sales'],
             'dispatch_officer' => ['dispatch.fuel-lifting'],
-            'driver' => ['driver.fuel-lifting'],
         ];
 
         foreach ($pages as $role => $routes) {

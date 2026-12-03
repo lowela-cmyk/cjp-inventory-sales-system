@@ -214,21 +214,18 @@ class Part6RevisionsTest extends TestCase
         $this->assertDatabaseMissing('user_module_views', ['user_id' => $records['sales']->id, 'module' => 'inventory']);
     }
 
-    public function test_driver_red_dot_only_counts_the_drivers_own_lifts(): void
+    public function test_retired_driver_user_gets_no_unseen_module_dots_and_dispatch_gets_lift_dots(): void
     {
         $records = $this->records();
-        $otherDriver = User::factory()->create(['role' => 'driver', 'status' => 'active', 'approval_status' => 'approved']);
         $this->travel(1)->minutes();
-        $this->actingAs($records['driver'])->get(route('driver.fuel-lifting'))->assertOk();
+        $this->actingAs($records['dispatch'])->get(route('dispatch.fuel-lifting'))->assertOk();
 
         $this->travel(5)->minutes();
         $item = $this->purchaseItem($records, 'PUR-P6-DRV');
-        $this->haul($records, $item, 'LFT-P6-OTHER', ['driver_user_id' => $otherDriver->id]);
-        $this->assertSame([], app(ModuleActivityService::class)->unseenModules($records['driver']));
-
         $this->haul($records, $item, 'LFT-P6-MINE');
-        $this->app->forgetScopedInstances(); // a new request gets a fresh lookup
-        $this->assertSame(['fuel-lifting'], app(ModuleActivityService::class)->unseenModules($records['driver']->fresh()));
+        $this->app->forgetScopedInstances();
+        $this->assertSame([], app(ModuleActivityService::class)->unseenModules($records['driver']->fresh()));
+        $this->assertContains('fuel-lifting', app(ModuleActivityService::class)->unseenModules($records['dispatch']->fresh()));
     }
 
     /**

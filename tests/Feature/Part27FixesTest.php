@@ -36,7 +36,7 @@ class Part27FixesTest extends AuditTestCase
     public function test_admin_can_create_every_role_in_user_management(): void
     {
         $a = $this->actors();
-        $roles = ['admin', 'inventory_officer', 'sales_officer', 'dispatch_officer', 'driver'];
+        $roles = ['admin', 'inventory_officer', 'sales_officer', 'dispatch_officer'];
 
         foreach ($roles as $index => $role) {
             $email = "p27-{$role}@example.test";
@@ -57,6 +57,17 @@ class Part27FixesTest extends AuditTestCase
                 'approval_status' => 'approved',
             ]);
         }
+
+        // Driver role is retired from Office Staff and managed as a non-login record in the Drivers tab.
+        $this->actingAs($a['admin'])->post(route('admin.user-management.staff.store'), [
+            'name' => 'Part27 driver',
+            'email' => 'p27-driver@example.test',
+            'phone' => '09170000019',
+            'role' => 'driver',
+            'status' => 'active',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+        ])->assertSessionHasErrors('role');
     }
 
     public function test_sales_breakdown_shows_ordered_quantity_and_line_total_only_unless_order_has_f1(): void

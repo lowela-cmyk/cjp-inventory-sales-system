@@ -122,8 +122,8 @@ class Part8RevisionsTest extends AuditTestCase
         $this->actingAs($a['admin'])->patch(route('admin.alerts.read', $purchaseAlert))->assertRedirect();
         $this->assertStringContainsString('data-alert-bell-count>2<', $bell($a['admin'], 'admin.dashboard'));
 
-        // Drivers have no Alerts module, so no bell.
-        $this->assertStringNotContainsString('data-alert-bell', $bell($a['driver'], 'driver.fuel-lifting'));
+        // Retired driver sessions are redirected away from /driver/* portals.
+        $this->actingAs($a['driver'])->get('/driver/fuel-lifting')->assertRedirect(route('login'));
 
         // Above 99 the badge reads 99+.
         foreach (range(1, 100) as $i) {

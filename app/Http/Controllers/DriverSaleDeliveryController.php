@@ -23,17 +23,15 @@ use Illuminate\Validation\ValidationException;
 class DriverSaleDeliveryController extends Controller
 {
     public function __construct(
-        private readonly DriverSaleDeliveryService $deliveries,
         private readonly SaleConfirmationService $saleConfirmation,
         private readonly IdempotencyService $idempotency
     ) {}
 
     public function updateStatus(Request $request, int $sale): RedirectResponse
     {
-        $driver = $request->user();
-        abort_unless($driver->role === 'driver', 403, 'Only the assigned driver can update the delivery status.');
+        $actor = $request->user();
+        abort_unless(in_array($actor->role, ['admin', 'dispatch_officer'], true), 403, 'Only Dispatch or Admin can update the delivery status.');
         abort_unless(DB::table('sales')->where('id', $sale)->whereNull('deleted_at')->exists(), 404);
-        abort_unless($this->deliveries->isAssigned($sale, (int) $driver->id), 403, 'This delivery is not assigned to your driver account.');
 
         $data = $request->validate([
             'delivery_status' => ['required', Rule::in(DriverSaleDeliveryService::STATUSES)],
@@ -41,17 +39,17 @@ class DriverSaleDeliveryController extends Controller
             'idempotency_key' => ['nullable', 'uuid'],
         ]);
 
-        $write = function () use ($sale, $data, $driver): array {
-            $this->saleConfirmation->updateDeliveryStatus($sale, (string) $data['delivery_status'], (int) $driver->id);
-            // The driver is the last one to change the order (Receivables: "Last updated by").
-            DB::table('sales')->where('id', $sale)->update(['updated_at' => now()] + (Schema::hasColumn('sales', 'updated_by') ? ['updated_by' => $driver->id] : []));
+        $write = function () use ($sale, $data, $actor): array {
+            $this->saleConfirmation->updateDeliveryStatus($sale, (string) $data['delivery_status'], (int) $actor->id);
+            // The Dispatch/Admin updater is recorded on the order (Receivables: "Last updated by").
+            DB::table('sales')->where('id', $sale)->update(['updated_at' => now()] + (Schema::hasColumn('sales', 'updated_by') ? ['updated_by' => $actor->id] : []));
 
             return ['reference_id' => $sale];
         };
 
         try {
             $result = ($data['idempotency_key'] ?? null)
-                ? $this->idempotency->run((string) $data['idempotency_key'], 'driver.deliveries.status', (int) $driver->id, $write)
+                ? $this->idempotency->run((string) $data['idempotency_key'], 'dispatch.deliveries.status', (int) $actor->id, $write)
                 : $write();
         } catch (ValidationException $exception) {
             return back()->withErrors($exception->errors())->withInput($request->only('delivery_update_sale_id'));
@@ -60,8 +58,12 @@ class DriverSaleDeliveryController extends Controller
             return back()->withErrors(['delivery_status' => $exception->getMessage()])->withInput($request->only('delivery_update_sale_id'));
         }
 
+        $routeName = $actor->role === 'admin'
+            ? 'admin.fuel-lifting.deliveries'
+            : 'dispatch.fuel-lifting.deliveries';
+
         return redirect()
-            ->route('driver.fuel-lifting.deliveries')
+            ->route($routeName)
             ->with('status', ($result['duplicate'] ?? false) ? 'This delivery update was already saved.' : 'Delivery status updated successfully.');
     }
 }

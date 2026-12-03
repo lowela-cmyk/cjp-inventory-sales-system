@@ -84,12 +84,12 @@ class Part17RevisionsTest extends AuditTestCase
         $this->recordOrder($a, ['purchase_item_id' => $premium, 'quantity_liters' => 1000, 'unit_price' => 70])->assertSessionHasNoErrors();
         $saleId = $this->lastSaleId();
 
-        // Part 21 #1: Delivered is set by the assigned driver, so the confirmation is on the driver's Update Delivery.
+        // Delivered confirmation is on Dispatch's Deliveries tab.
         DB::table('sales')->where('id', $saleId)->update(['delivery_driver_user_id' => $a['driver']->id]);
         $confirm = 'data-confirm-when="delivery_status=delivered" data-confirm-message="This sale will be deducted from stock (Stock Out). Continue?"';
-        $driverPage = $this->actingAs($a['driver'])->get(route('driver.fuel-lifting.deliveries'))->assertOk()->getContent();
-        $this->assertStringContainsString('action="'.route('driver.fuel-lifting.deliveries.status', $saleId).'"', $driverPage);
-        $this->assertStringContainsString($confirm, $driverPage);
+        $dispatchPage = $this->actingAs($a['dispatch'])->get(route('dispatch.fuel-lifting.deliveries'))->assertOk()->getContent();
+        $this->assertStringContainsString('action="'.route('dispatch.fuel-lifting.deliveries.status', $saleId).'"', $dispatchPage);
+        $this->assertStringContainsString($confirm, $dispatchPage);
 
         $html = $this->actingAs($a['sales'])->get(route('sales-officer.sales'))->assertOk()->getContent();
         $this->assertStringNotContainsString('data-confirm-when="delivery_status=delivered"', $html);

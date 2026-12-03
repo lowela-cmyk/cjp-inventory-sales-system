@@ -26,16 +26,20 @@ class DriverSaleDeliveryService
         return $this->assignedSales($driverId)->where('sales.id', $saleId)->exists();
     }
 
-    /** Sales (not deleted) assigned to the driver. */
-    public function assignedSales(int $driverId): Builder
+    /** Sales (not deleted) assigned to a driver (or to any driver when $driverId is null). */
+    public function assignedSales(?int $driverId = null): Builder
     {
         return DB::table('sales')
             ->whereNull('sales.deleted_at')
-            ->where(fn (Builder $query): Builder => $query
+            ->when($driverId !== null, fn (Builder $query): Builder => $query->where(fn (Builder $inner): Builder => $inner
                 ->where('sales.delivery_driver_user_id', $driverId)
                 ->orWhereExists(fn (Builder $lift): Builder => $this->customerLiftRows($lift)
                     ->whereColumn('haul_allocations.sale_id', 'sales.id')
-                    ->where('hauls.driver_user_id', $driverId)));
+                    ->where('hauls.driver_user_id', $driverId))),
+                fn (Builder $query): Builder => $query->where(fn (Builder $inner): Builder => $inner
+                    ->whereNotNull('sales.delivery_driver_user_id')
+                    ->orWhereExists(fn (Builder $lift): Builder => $this->customerLiftRows($lift)
+                        ->whereColumn('haul_allocations.sale_id', 'sales.id'))));
     }
 
     /**
@@ -63,22 +67,24 @@ class DriverSaleDeliveryService
     }
 
     /**
-     * The Deliveries tab of the driver: their assigned orders, open ones first.
+     * The Deliveries tab: assigned orders (filtered to one driver if $driverId is set, or all assigned deliveries), open ones first.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function rows(int $driverId, ?string $search = null): Collection
+    public function rows(?int $driverId = null, ?string $search = null): Collection
     {
         $sales = $this->assignedSales($driverId)
             ->join('customers', 'customers.id', '=', 'sales.customer_id')
             ->leftJoin('trucks', 'trucks.id', '=', 'sales.delivery_truck_id')
+            ->leftJoin('users as delivery_drivers', 'delivery_drivers.id', '=', 'sales.delivery_driver_user_id')
             ->leftJoin('users as delivery_updaters', 'delivery_updaters.id', '=', 'sales.delivery_status_updated_by')
             ->where('sales.status', '!=', 'draft')
             ->when($search, fn (Builder $query, string $term): Builder => $query->where(fn (Builder $query): Builder => $query
                 ->where('sales.sale_code', 'like', '%'.$term.'%')
                 ->orWhere('sales.sales_order_number', 'like', '%'.$term.'%')
                 ->orWhere('customers.name', 'like', '%'.$term.'%')
-                ->orWhere('customers.company_name', 'like', '%'.$term.'%')))
+                ->orWhere('customers.company_name', 'like', '%'.$term.'%')
+                ->orWhere('delivery_drivers.name', 'like', '%'.$term.'%')))
             ->orderByRaw("CASE WHEN sales.delivery_status IN ('delivered', 'cancelled') THEN 1 ELSE 0 END")
             ->orderByDesc('sales.id')
             ->limit(200)
@@ -87,6 +93,7 @@ class DriverSaleDeliveryService
                 'sales.delivery_date', 'sales.delivered_at', 'sales.delivery_status_updated_at',
                 'customers.name as customer_name', 'customers.company_name', 'customers.location',
                 'trucks.name as truck_name', 'trucks.truck_code',
+                'delivery_drivers.name as delivery_driver_name',
                 'delivery_updaters.name as delivery_updated_by_name',
             ]);
         $saleIds = $sales->pluck('id')->all();
@@ -99,9 +106,14 @@ class DriverSaleDeliveryService
             ->groupBy('sale_id');
         $liftsBySale = $this->customerLiftRows(DB::table('haul_allocations'))
             ->join('trucks', 'trucks.id', '=', 'hauls.truck_id')
+            ->leftJoin('users as haul_drivers', 'haul_drivers.id', '=', 'hauls.driver_user_id')
             ->whereIn('haul_allocations.sale_id', $saleIds)
             ->orderBy('hauls.id')
-            ->get(['haul_allocations.sale_id', 'hauls.haul_code', 'hauls.status', 'hauls.scheduled_at', 'hauls.hauled_at', 'trucks.name as truck_name', 'trucks.truck_code'])
+            ->get([
+                'haul_allocations.sale_id', 'hauls.haul_code', 'hauls.status', 'hauls.scheduled_at', 'hauls.hauled_at',
+                'trucks.name as truck_name', 'trucks.truck_code',
+                DB::raw('COALESCE(haul_drivers.name, hauls.historical_driver_name) as driver_name'),
+            ])
             ->groupBy('sale_id');
 
         /** @var Collection<int, array<string, mixed>> $rows */
@@ -110,6 +122,8 @@ class DriverSaleDeliveryService
             $lift = $lifts->first();
             $items = $fuelBySale->get($sale->id, collect());
             $date = $sale->delivered_at ?: ($sale->delivery_date ?: ($lift->hauled_at ?? $lift->scheduled_at ?? null));
+            $driverName = $sale->delivery_driver_name
+                ?: ($lifts->pluck('driver_name')->filter()->unique()->implode(', ') ?: 'N/A');
 
             return [
                 'id' => (int) $sale->id,
@@ -121,6 +135,7 @@ class DriverSaleDeliveryService
                 'location' => $sale->location ?: 'N/A',
                 'fuel' => $items->pluck('name')->unique()->implode(', ') ?: 'N/A',
                 'quantity' => number_format((float) $items->sum('quantity_liters'), 2).' L',
+                'driver' => $driverName,
                 'truck' => $sale->truck_code
                     ? TruckLabel::make($sale->truck_name, $sale->truck_code)
                     : ($lift ? TruckLabel::make($lift->truck_name, $lift->truck_code) : 'N/A'),

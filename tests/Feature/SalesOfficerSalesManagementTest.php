@@ -63,14 +63,14 @@ class SalesOfficerSalesManagementTest extends TestCase
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $sale->id)->count());
 
         $this->driverDelivery($sale->id, ['delivery_status' => 'out_for_delivery'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $this->assertDatabaseHas('sales', ['id' => $sale->id, 'delivery_status' => 'out_for_delivery']);
         $this->assertSame($beforeInventory, DB::table('inventory_movements')->count());
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $sale->id)->count());
 
         $this->driverDelivery($sale->id, ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $this->assertDatabaseHas('sales', ['id' => $sale->id, 'delivery_status' => 'delivered']);
         // Part 2 revisions: delivery deducts the liters from the order's purchase (one release, no tank movement).
@@ -82,7 +82,7 @@ class SalesOfficerSalesManagementTest extends TestCase
         ]);
 
         $this->driverDelivery($sale->id, ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $this->assertSame($beforeInventory, DB::table('inventory_movements')->count());
         $this->assertSame(1, DB::table('stock_outs')->where('sale_id', $sale->id)->count());
@@ -425,7 +425,7 @@ class SalesOfficerSalesManagementTest extends TestCase
         $this->actingAs($records['salesOfficer'])->get(route('sales-officer.sales'))->assertSee('data-modal-swap="so-sale-cancel-'.$sale->id.'"', false);
 
         $this->driverDelivery($sale->id, ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
         $stockOut = DB::table('stock_outs')->where('sale_id', $sale->id)->first();
         $purchaseStock = fn (): float => (float) app(PurchaseStockService::class)->line((int) $stockOut->purchase_item_id)->on_hand;
         $deliveredStock = $purchaseStock();
@@ -470,28 +470,28 @@ class SalesOfficerSalesManagementTest extends TestCase
             ->assertSee('Cancelled');
     }
 
-    public function test_only_the_assigned_driver_can_update_delivery_status(): void
+    public function test_only_dispatch_and_admin_can_update_delivery_status(): void
     {
-        // Part 21 #1 (replaces "admin can update delivery status"): every other account is refused, Admin included.
         $records = $this->baseRecords();
         $saleId = $this->createSale($records, ['sale_code' => 'SLS-ADMIN-DELIVERY']);
         $driver = User::factory()->create(['role' => 'driver', 'status' => 'active']);
         DB::table('sales')->where('id', $saleId)->update(['delivery_driver_user_id' => $driver->id]);
-        $url = route('driver.fuel-lifting.deliveries.status', $saleId);
+        $url = route('dispatch.fuel-lifting.deliveries.status', $saleId);
 
-        foreach (['admin', 'sales_officer', 'inventory_officer', 'dispatch_officer', 'driver'] as $role) {
+        foreach (['sales_officer', 'inventory_officer', 'driver'] as $role) {
             $user = User::factory()->create(['role' => $role, 'status' => 'active']);
             $this->actingAs($user)->patch($url, ['delivery_status' => 'delivered'])->assertForbidden();
         }
         $this->assertDatabaseHas('sales', ['id' => $saleId, 'delivery_status' => 'pending']);
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
 
-        $this->actingAs($driver)->patch($url, ['delivery_status' => 'out_for_delivery'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+        $dispatch = User::factory()->create(['role' => 'dispatch_officer', 'status' => 'active']);
+        $this->actingAs($dispatch)->patch($url, ['delivery_status' => 'out_for_delivery'])
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
         $this->assertDatabaseHas('sales', [
             'id' => $saleId,
             'delivery_status' => 'out_for_delivery',
-            'delivery_status_updated_by' => $driver->id,
+            'delivery_status_updated_by' => $dispatch->id,
         ]);
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
     }
@@ -542,7 +542,7 @@ class SalesOfficerSalesManagementTest extends TestCase
         $this->assertSame(0, DB::table('stock_outs')->where('sale_id', $saleId)->count());
 
         $this->driverDelivery($saleId, ['delivery_status' => 'delivered'])
-            ->assertRedirect(route('driver.fuel-lifting.deliveries'));
+            ->assertRedirect(route('dispatch.fuel-lifting.deliveries'));
 
         $this->assertSame(1, DB::table('stock_outs')->where('sale_id', $saleId)->where('status', 'released')->count());
         $this->assertDatabaseHas('sale_items', [

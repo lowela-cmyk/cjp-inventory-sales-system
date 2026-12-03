@@ -58,7 +58,6 @@ class ConfirmFlowTest extends TestCase
             [$r['inventory'], route('inventory-officer.ledger')],
             [$r['sales'], route('sales-officer.sales')],
             [$r['dispatch'], route('dispatch.fuel-lifting')],
-            [$r['driver'], route('driver.fuel-lifting')],
         ] as [$user, $url]) {
             $html = $this->actingAs($user)->get($url)->assertOk()->getContent();
             $this->assertSame(1, substr_count($html, 'data-confirm-dialog'), $url);
@@ -109,16 +108,14 @@ class ConfirmFlowTest extends TestCase
         $this->assertStringContainsString('data-confirm-message="Delete lift', $html);
     }
 
-    public function test_account_requests_approve_is_a_status_change_and_reject_is_destructive(): void
+    public function test_account_requests_tab_and_approve_reject_forms_are_removed_from_user_management(): void
     {
         $r = $this->records();
-        $html = $this->actingAs($r['admin'])->get(route('admin.user-management', ['tab' => 'account-requests']))->assertOk()->getContent();
-        $item = 'Pending Person (Sales Officer, '.$r['pending']->email.')';
+        $html = $this->actingAs($r['admin'])->get(route('admin.user-management'))->assertOk()->getContent();
 
-        $this->assertStringContainsString('data-confirm="status" data-confirm-title="Approve account request?" data-confirm-item="'.$item.'"', $html);
-        $this->assertStringContainsString('data-confirm-from="Pending" data-confirm-to="Approved"', $html);
-        $this->assertStringContainsString('data-confirm="delete" data-confirm-action="Reject account request" data-confirm-item="'.$item.'"', $html);
-        $this->assertStringContainsString('data-confirm-message="Reject the account request of Pending Person?', $html);
+        $this->assertStringNotContainsString('data-tab-target="account-requests"', $html);
+        $this->assertStringNotContainsString('Approve account request?', $html);
+        $this->assertStringNotContainsString('Reject account request', $html);
     }
 
     public function test_deactivating_an_account_shows_from_and_to_status_in_red(): void

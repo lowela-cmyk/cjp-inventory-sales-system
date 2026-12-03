@@ -23,11 +23,11 @@ class Part7RevisionsTest extends AuditTestCase
         $haulId = (int) DB::table('hauls')->value('id');
         $this->assertSame('assigned', $this->truckStatus($a));
 
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'lifting_status' => 'in_transit']);
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'status' => 'in_transit']);
         $this->assertSame('in_use', $this->truckStatus($a));
         $this->assertTruckSelectable($a, false);
 
-        $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'lifting_status' => 'lifted']);
+        $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'status' => 'lifted']);
         // Part 12: nothing was delivered, so the 5,000 L stay on the truck: Loaded, not selectable.
         $this->assertSame('loaded', $this->truckStatus($a));
         $this->assertTruckSelectable($a, false);
@@ -51,9 +51,9 @@ class Part7RevisionsTest extends AuditTestCase
         $this->schedule($a, [['purchase_item_id' => $itemId, 'quantity_liters' => 5000, 'garage_liters' => 5000, 'storage_location_id' => $tank, 'direct_liters' => 0]]);
         $haulId = (int) DB::table('hauls')->value('id');
         foreach (['in_transit', 'lifted'] as $status) {
-            $this->actingAs($a['driver'])->patch(route('driver.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'lifting_status' => $status]);
+            $this->actingAs($a['dispatch'])->patch(route('dispatch.fuel-lifting.hauls.status', $haulId), ['idempotency_key' => $this->uuid(), 'status' => $status]);
         }
-        $this->actingAs($a['driver'])->post(route('driver.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
+        $this->actingAs($a['dispatch'])->post(route('dispatch.fuel-lifting.hauls.withdrawal-receipt.store', $haulId), [
             'withdrawal_receipt' => UploadedFile::fake()->image('receipt.png', 40, 40),
         ])->assertSessionHasNoErrors();
 
@@ -67,12 +67,10 @@ class Part7RevisionsTest extends AuditTestCase
         $url = route('withdrawal-receipts.show', $haulId);
         $this->actingAs($a['inventory'])->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->actingAs($a['admin'])->get($url)->assertOk();
-        foreach (['sales', 'dispatch'] as $role) {
+        $this->actingAs($a['dispatch'])->get($url)->assertOk();
+        foreach (['sales', 'driver'] as $role) {
             $this->actingAs($a[$role])->get($url)->assertForbidden();
         }
-        // Part 11: the driver who uploaded it may view it; any other driver gets nothing.
-        $this->actingAs($a['driver'])->get($url)->assertOk();
-        $this->actingAs(User::factory()->create(['role' => 'driver', 'status' => 'active']))->get($url)->assertNotFound();
         auth()->logout();
         $this->get($url)->assertRedirect(route('login'));
         // Stored on the private disk under a random name, never under public/.

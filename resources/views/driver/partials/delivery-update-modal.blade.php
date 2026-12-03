@@ -12,7 +12,7 @@
     $deliveredConfirm = 'This sale will be deducted from stock (Stock Out). Continue?';
 @endphp
 <x-admin.modal id="{{ $row['modal_id'] }}-delivery" title="Update Delivery" size="delivery" :show-brand="false">
-    <form id="{{ $formId }}" class="delivery-update-form" method="POST" action="{{ route('driver.fuel-lifting.deliveries.status', $row['id']) }}"
+    <form id="{{ $formId }}" class="delivery-update-form" method="POST" action="{{ route(($liftRoutePrefix ?? 'dispatch.fuel-lifting').'.deliveries.status', $row['id']) }}"
         data-delivery-update-form
         data-confirm="status" data-confirm-title="Update delivery status?" data-confirm-item="{{ $row['sale_code'] }}"
         data-confirm-from="{{ $label($update['current']) }}" data-confirm-to-field="delivery_status"

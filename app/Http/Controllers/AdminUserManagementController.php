@@ -18,15 +18,9 @@ class AdminUserManagementController extends Controller
         'inventory_officer' => 'Inventory Officer',
         'sales_officer' => 'Sales Officer',
         'dispatch_officer' => 'Dispatch Officer',
-        'driver' => 'Driver',
     ];
 
-    private const OFFICE_ROLES = [
-        'admin' => 'Admin',
-        'inventory_officer' => 'Inventory Officer',
-        'sales_officer' => 'Sales Officer',
-        'dispatch_officer' => 'Dispatch Officer',
-    ];
+    private const OFFICE_ROLES = self::ROLES;
 
     private const STATUSES = ['active', 'inactive'];
 
@@ -35,7 +29,7 @@ class AdminUserManagementController extends Controller
     public function index(Request $request): View
     {
         $activeTab = $request->query('tab', session('user_management_tab', 'office'));
-        $activeTab = in_array($activeTab, ['office', 'drivers', 'account-requests'], true) ? $activeTab : 'office';
+        $activeTab = in_array($activeTab, ['office', 'drivers'], true) ? $activeTab : 'office';
         $data = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'role' => ['nullable', Rule::in(array_keys(self::OFFICE_ROLES))],
@@ -49,7 +43,6 @@ class AdminUserManagementController extends Controller
         return view('admin.user-management', [
             'staff' => $this->staffRows(\App\Support\TablePagination::size(), $filtersFor('office')),
             'drivers' => $this->driverRows(\App\Support\TablePagination::size(), $filtersFor('drivers')),
-            'requests' => $this->accountRequestRows(),
             'officeRoles' => self::OFFICE_ROLES,
             'roles' => self::ROLES,
             'statuses' => self::STATUSES,
@@ -78,17 +71,15 @@ class AdminUserManagementController extends Controller
         $this->writeCsvRow($handle, []);
 
         if ($tab === 'drivers') {
-            $this->writeCsvRow($handle, ['Driver ID', 'Name', 'License No.', 'Account Status', 'Approval Status', 'Email', 'Contact Number']);
+            $this->writeCsvRow($handle, ['Driver ID', 'Name', 'Contact Number', 'License No.', 'Status']);
 
             foreach ($this->driverRows() as $row) {
                 $this->writeCsvRow($handle, [
                     $this->driverCodeFor($row),
                     $row->name,
+                    $row->phone ?: 'N/A',
                     $row->license_number ?: 'N/A',
                     ucfirst($row->status),
-                    ucfirst($row->approval_status),
-                    $row->email,
-                    $row->phone ?: 'N/A',
                 ]);
             }
         } else {
@@ -119,20 +110,10 @@ class AdminUserManagementController extends Controller
 
     public function storeStaff(Request $request): RedirectResponse
     {
-        // Add Staff also offers Driver: that creates the same driver account and profile as the Drivers tab.
         $data = $request->validate($this->accountRules(
-            roleRule: Rule::in([...array_keys(self::OFFICE_ROLES), 'driver']),
+            roleRule: Rule::in(array_keys(self::OFFICE_ROLES)),
             passwordRules: ['required', 'confirmed', Password::defaults()],
-            extraRules: [
-                'license_number' => ['nullable', 'string', 'max:100'],
-            ],
         ));
-
-        if ($data['role'] === 'driver') {
-            $this->createDriver($data);
-
-            return $this->backToTab('drivers', 'Driver account created successfully.');
-        }
 
         User::create([
             'name' => $data['name'],
@@ -149,31 +130,29 @@ class AdminUserManagementController extends Controller
 
     public function storeDriver(Request $request): RedirectResponse
     {
-        $data = $request->validate($this->accountRules(
-            roleRule: Rule::in(['driver']),
-            passwordRules: ['required', 'confirmed', Password::defaults()],
-            extraRules: [
-                'license_number' => ['nullable', 'string', 'max:100'],
-            ],
-        ));
+        $data = $request->validate($this->driverRules());
 
         $this->createDriver($data);
 
-        return $this->backToTab('drivers', 'Driver account created successfully.');
+        return $this->backToTab('drivers', 'Driver record created successfully.');
     }
 
-    /** A driver login and its driver profile (code, license), created together. @param array<string, mixed> $data */
+    /** A non-login driver roster record (user row for historical FKs + driver_profiles). @param array<string, mixed> $data */
     private function createDriver(array $data): void
     {
         DB::transaction(function () use ($data): void {
+            $email = filled($data['email'] ?? null)
+                ? (string) $data['email']
+                : $this->placeholderDriverEmail();
+
             $driver = User::create([
                 'name' => $data['name'],
-                'email' => $data['email'],
+                'email' => $email,
                 'phone' => $data['phone'] ?? null,
                 'role' => 'driver',
                 'status' => $data['status'],
                 'approval_status' => 'approved',
-                'password' => $data['password'],
+                'password' => \Illuminate\Support\Str::random(40),
             ]);
 
             DB::table('driver_profiles')->insert([
@@ -192,7 +171,7 @@ class AdminUserManagementController extends Controller
         abort_unless($user->role !== 'driver', 404);
 
         $data = $request->validate($this->accountRules(
-            roleRule: Rule::in(array_keys(self::ROLES)),
+            roleRule: Rule::in(array_keys(self::OFFICE_ROLES)),
             passwordRules: ['nullable', 'confirmed', Password::defaults()],
             user: $user,
         ));
@@ -201,37 +180,25 @@ class AdminUserManagementController extends Controller
             return $this->finalAdminError();
         }
 
-        DB::transaction(function () use ($user, $data): void {
-            $this->updateUser($user, $data);
-            $this->syncDriverProfileForRole($user, $data);
-        });
+        $this->updateUser($user, $data);
 
-        return $this->backToTab($data['role'] === 'driver' ? 'drivers' : 'office', 'Account role updated successfully.');
+        return $this->backToTab('office', 'Account role updated successfully.');
     }
 
     public function updateDriver(Request $request, User $user): RedirectResponse
     {
         abort_unless($user->role === 'driver', 404);
 
-        $data = $request->validate($this->accountRules(
-            roleRule: Rule::in(array_keys(self::ROLES)),
-            passwordRules: ['nullable', 'confirmed', Password::defaults()],
-            user: $user,
-            extraRules: [
-                'license_number' => ['nullable', 'string', 'max:100'],
-            ],
-        ));
-
-        if ($this->removesFinalActiveAdmin($user, $data['role'], $data['status'])) {
-            return $this->finalAdminError();
-        }
+        $data = $request->validate($this->driverRules($user));
+        $data['role'] = 'driver';
+        $data['email'] = filled($data['email'] ?? null) ? (string) $data['email'] : $user->email;
 
         DB::transaction(function () use ($user, $data): void {
             $this->updateUser($user, $data);
             $this->syncDriverProfileForRole($user, $data);
         });
 
-        return $this->backToTab($data['role'] === 'driver' ? 'drivers' : 'office', 'Account role updated successfully.');
+        return $this->backToTab('drivers', 'Driver record updated successfully.');
     }
 
     public function updateStatus(Request $request, User $user): RedirectResponse
@@ -269,38 +236,31 @@ class AdminUserManagementController extends Controller
 
     public function accountRequests(): RedirectResponse
     {
-        return redirect()->route('admin.user-management', ['tab' => 'account-requests']);
+        return redirect()->route('admin.user-management');
     }
 
-    public function updateApproval(Request $request, User $user): RedirectResponse
+    public function updateApproval(): RedirectResponse
     {
-        $data = $request->validate([
-            'approval_status' => ['required', Rule::in(['approved', 'rejected'])],
-        ]);
+        return redirect()->route('admin.user-management');
+    }
 
-        // Part 12: a request is decided once; an approved or rejected account is managed in User Management.
-        if ($user->approval_status !== 'pending') {
-            return redirect()
-                ->route('admin.user-management', ['tab' => 'account-requests'])
-                ->withErrors(['approval_status' => 'This account request was already '.$user->approval_status.'.']);
-        }
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    private function driverRules(?User $user = null): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255', Rule::unique('users', 'name')->ignore($user?->id)],
+            'email' => ['nullable', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user?->id)],
+            'phone' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+()\\-\\s]+$/'],
+            'license_number' => ['nullable', 'string', 'max:100'],
+            'status' => ['required', Rule::in(self::STATUSES)],
+        ];
+    }
 
-        if ($data['approval_status'] === 'rejected' && $this->removesFinalActiveAdmin($user, $user->role, $user->status, 'rejected')) {
-            return $this->finalAdminError();
-        }
-
-        $user->forceFill([
-            'approval_status' => $data['approval_status'],
-        ])->save();
-
-        $message = $data['approval_status'] === 'approved'
-            ? 'Account approved. The user can now enter the CJP dashboard.'
-            : 'Account request rejected. The user remains blocked from CJP dashboards.';
-
-        return redirect()
-            ->route('admin.user-management', ['tab' => 'account-requests'])
-            ->with('status', $message)
-            ->with('toast_type', $data['approval_status'] === 'approved' ? 'success' : 'warning');
+    private function placeholderDriverEmail(): string
+    {
+        return 'driver.'.strtolower(\Illuminate\Support\Str::random(12)).'@driver.local';
     }
 
     /**
@@ -430,16 +390,6 @@ class AdminUserManagementController extends Controller
             ->with('user_management_tab', $tab)
             ->with('status', $message)
             ->with('toast_type', 'success');
-    }
-
-    private function accountRequestRows()
-    {
-        return User::query()
-            ->whereIn('approval_status', self::APPROVAL_STATUSES)
-            ->orderByRaw("CASE approval_status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END")
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get();
     }
 
     /**

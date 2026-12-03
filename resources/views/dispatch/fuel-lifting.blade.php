@@ -1,5 +1,5 @@
 @php
-    $activeTab = in_array($activeTab ?? 'schedule', ['schedule', 'hauled', 'trucks', 'garage'], true) ? $activeTab : 'schedule';
+    $activeTab = in_array($activeTab ?? 'schedule', ['schedule', 'hauled', 'deliveries', 'trucks', 'garage'], true) ? $activeTab : 'schedule';
     $filters = $filters ?? [];
     $filterOptions = $filterOptions ?? ['statuses' => [], 'fuelTypes' => collect(), 'drivers' => collect(), 'trucks' => collect()];
     $summaryCards = $summaryCards ?? [];
@@ -12,7 +12,9 @@
     $liftRoutePrefix = $isAdminLifting ? 'admin.fuel-lifting' : 'dispatch.fuel-lifting';
     $liftLayout = $isAdminLifting ? 'layouts.admin' : 'layouts.dispatch';
     $truckRoutePrefix = $isAdminLifting ? 'admin.trucks' : 'dispatch.trucks';
-    $headings = ['schedule' => 'Schedule', 'hauled' => 'Hauled', 'trucks' => 'Trucks', 'garage' => 'Garage'];
+    $deliveryRows = $deliveryRows ?? collect();
+    $deliverySearch = $deliverySearch ?? null;
+    $headings = ['schedule' => 'Schedule', 'hauled' => 'Hauled', 'deliveries' => 'Deliveries', 'trucks' => 'Trucks', 'garage' => 'Garage'];
     $scheduleFormFailed = old('form_context') === 'schedule-lift' && $errors->any();
     $liftLines = array_values(old('items', [[]])) ?: [[]];
     $oldDeliveries = array_values(old('deliveries', []));
@@ -29,6 +31,7 @@
         <div class="tabs">
             <button class="tab-button {{ $activeTab === 'schedule' ? 'is-active' : '' }}" type="button" data-tab-target="schedule" data-tab-url="{{ route($liftRoutePrefix) }}" data-heading="Schedule">Schedule</button>
             <button class="tab-button {{ $activeTab === 'hauled' ? 'is-active' : '' }}" type="button" data-tab-target="hauled" data-tab-url="{{ route($liftRoutePrefix.'.hauled') }}" data-heading="Hauled">Hauled</button>
+            <button class="tab-button {{ $activeTab === 'deliveries' ? 'is-active' : '' }}" type="button" data-tab-target="deliveries" data-tab-url="{{ route($liftRoutePrefix.'.deliveries') }}" data-heading="Deliveries">Deliveries</button>
             <button class="tab-button {{ $activeTab === 'trucks' ? 'is-active' : '' }}" type="button" data-tab-target="trucks" data-tab-url="{{ route($liftRoutePrefix.'.trucks') }}" data-heading="Trucks">Trucks</button>
             <button class="tab-button {{ $activeTab === 'garage' ? 'is-active' : '' }}" type="button" data-tab-target="garage" data-tab-url="{{ route($liftRoutePrefix.'.garage') }}" data-heading="Garage">Garage</button>
         </div>
@@ -152,6 +155,61 @@
             @endif
         </section>
 
+        <section data-tab-panel="deliveries" {{ $activeTab !== 'deliveries' ? 'hidden' : '' }}>
+            <x-filter.bar class="dispatch-fuel-filter" :action="route($liftRoutePrefix.'.deliveries')">
+                <x-filter.search label="Search deliveries" :value="$deliverySearch" />
+            </x-filter.bar>
+            <p class="table-help">Orders assigned to drivers. Update the delivery status as needed; Delivered deducts the order from stock.</p>
+
+            <div class="table-wrap dispatch-table-wrap">
+                <table class="admin-table dispatch-table" data-card-keys="0,1,7">
+                    <thead>
+                        <tr>
+                            <th>Order-ID</th>
+                            <th>Customer</th>
+                            <th>Driver</th>
+                            <th>Delivery Type</th>
+                            <th>Fuel</th>
+                            <th>QTY</th>
+                            <th>Truck-ID</th>
+                            <th>Delivery Date</th>
+                            <th>Delivery Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($deliveryRows as $row)
+                            <tr>
+                                <td>{{ $row['sale_code'] }}</td>
+                                <td>{{ $row['customer'] }}</td>
+                                <td>{{ $row['driver'] ?? 'N/A' }}</td>
+                                <td>{{ $row['delivery_type_label'] }}</td>
+                                <td>{{ $row['fuel'] }}</td>
+                                <td>{{ $row['quantity'] }}</td>
+                                <td>{{ $row['truck'] }}</td>
+                                <td>{{ $row['date'] }}</td>
+                                <td><x-admin.status-badge :status="ucwords(str_replace('_', ' ', $row['delivery_status']))" /></td>
+                                <td>
+                                    <div class="dispatch-row-actions">
+                                        @if ($row['delivery_update']['available'])
+                                            <button class="btn btn-primary btn-delivery-update" type="button" aria-haspopup="dialog" data-modal-open="{{ $row['modal_id'] }}-delivery">Update Delivery</button>
+                                        @else
+                                            <span class="driver-delivery-final">{{ $row['delivery_update']['note'] ?? 'No action' }}</span>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td class="empty-cell" colspan="10">No deliveries found.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            @if (isset($deliveryPages) && $activeTab === 'deliveries')
+                <div class="pagination-wrap" style="margin-top: 16px;">{{ $deliveryPages->links() }}</div>
+            @endif
+        </section>
+
         <section data-tab-panel="trucks" {{ $activeTab !== 'trucks' ? 'hidden' : '' }}>
             @include('trucks.partials.tab')
         </section>
@@ -163,6 +221,12 @@
     </div>
 
     @include('trucks.partials.modals')
+
+    @foreach ($deliveryRows as $row)
+        @if ($row['delivery_update']['available'])
+            @include('driver.partials.delivery-update-modal', ['row' => $row, 'liftRoutePrefix' => $liftRoutePrefix])
+        @endif
+    @endforeach
 
     {{-- Part 16 #4: Edit Lift (a lift still Scheduled), the Schedule Lift form with the lift's current values. --}}
     @foreach ($liftEdits as $rowId => $edit)
@@ -358,46 +422,44 @@
                     <div class="modal-actions"><button class="btn btn-pill btn-secondary" type="submit">Change Truck</button></div>
                 </form>
             @endif
-            @if ($isAdminLifting)
-                <div class="modal-card modal-form-card">
-                    <h3 class="lift-section-title">Withdrawal receipts (on behalf of the driver)</h3>
-                    @foreach ($row['hauls'] as $haul)
-                        <div class="receipt-line">
-                            <p class="receipt-line-title"><strong>{{ $haul['code'] }}</strong> &middot; {{ $haul['purchase_code'] }} &middot; {{ $haul['withdrawal_uploaded_label'] }}</p>
-                            @if ($haul['can_upload_withdrawal'])
-                                <form class="withdrawal-upload-form" method="POST" action="{{ route('admin.fuel-lifting.hauls.withdrawal-receipt.store', $haul['id']) }}" enctype="multipart/form-data" data-receipt-preview-form>
-                                    @csrf
-                                    <label class="file-button">
-                                        <span>{{ $haul['withdrawal_uploaded'] ? 'Choose replacement file' : 'Choose receipt (image or PDF)' }}</span>
-                                        <input name="withdrawal_receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
-                                    </label>
-                                    <input name="withdrawal_notes" type="text" maxlength="1000" placeholder="Optional notes" aria-label="Receipt notes for {{ $haul['code'] }}">
-                                    <button class="btn btn-pill btn-primary" type="submit">{{ $haul['withdrawal_uploaded'] ? 'Replace Receipt' : 'Upload Receipt' }}</button>
-                                    {{-- Part 26 #5: the chosen file, shown before it is uploaded. --}}
-                                    @include('dispatch.partials.receipt-preview')
-                                    @error('withdrawal_receipt')<p class="field-error">{{ $message }}</p>@enderror
-                                </form>
-                                {{-- Part 20 #1: view or remove the receipt already on this lift. --}}
-                                @if ($haul['withdrawal_uploaded'])
-                                    <div class="receipt-line-actions">
-                                        <a class="btn btn-small btn-secondary" href="{{ route('withdrawal-receipts.show', $haul['id']) }}" target="_blank" rel="noopener">View Receipt</a>
-                                        <a class="btn btn-small btn-secondary" href="{{ route('withdrawal-receipts.show', ['haul' => $haul['id'], 'download' => 1]) }}" data-receipt-download>Download</a>
-                                        <form method="POST" action="{{ route('admin.fuel-lifting.hauls.withdrawal-receipt.destroy', $haul['id']) }}"
-                                            data-confirm-item="the receipt of {{ $haul['code'] }}" data-confirm-action="Remove receipt"
-                                            data-confirm-undo="The image is deleted. A new one can be uploaded afterwards.">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="btn btn-small btn-secondary" type="submit">Remove Receipt</button>
-                                        </form>
-                                    </div>
-                                @endif
-                            @else
-                                <p class="receipt-line-note">Available after this lift is marked Lifted.</p>
+            <div class="modal-card modal-form-card">
+                <h3 class="lift-section-title">Withdrawal receipts</h3>
+                @foreach ($row['hauls'] as $haul)
+                    <div class="receipt-line">
+                        <p class="receipt-line-title"><strong>{{ $haul['code'] }}</strong> &middot; {{ $haul['purchase_code'] }} &middot; {{ $haul['withdrawal_uploaded_label'] }}</p>
+                        @if ($haul['can_upload_withdrawal'])
+                            <form class="withdrawal-upload-form" method="POST" action="{{ route($liftRoutePrefix.'.hauls.withdrawal-receipt.store', $haul['id']) }}" enctype="multipart/form-data" data-receipt-preview-form>
+                                @csrf
+                                <label class="file-button">
+                                    <span>{{ $haul['withdrawal_uploaded'] ? 'Choose replacement file' : 'Choose receipt (image or PDF)' }}</span>
+                                    <input name="withdrawal_receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" required>
+                                </label>
+                                <input name="withdrawal_notes" type="text" maxlength="1000" placeholder="Optional notes" aria-label="Receipt notes for {{ $haul['code'] }}">
+                                <button class="btn btn-pill btn-primary" type="submit">{{ $haul['withdrawal_uploaded'] ? 'Replace Receipt' : 'Upload Receipt' }}</button>
+                                {{-- Part 26 #5: the chosen file, shown before it is uploaded. --}}
+                                @include('dispatch.partials.receipt-preview')
+                                @error('withdrawal_receipt')<p class="field-error">{{ $message }}</p>@enderror
+                            </form>
+                            {{-- Part 20 #1: view or remove the receipt already on this lift. --}}
+                            @if ($haul['withdrawal_uploaded'])
+                                <div class="receipt-line-actions">
+                                    <a class="btn btn-small btn-secondary" href="{{ route('withdrawal-receipts.show', $haul['id']) }}" target="_blank" rel="noopener">View Receipt</a>
+                                    <a class="btn btn-small btn-secondary" href="{{ route('withdrawal-receipts.show', ['haul' => $haul['id'], 'download' => 1]) }}" data-receipt-download>Download</a>
+                                    <form method="POST" action="{{ route($liftRoutePrefix.'.hauls.withdrawal-receipt.destroy', $haul['id']) }}"
+                                        data-confirm-item="the receipt of {{ $haul['code'] }}" data-confirm-action="Remove receipt"
+                                        data-confirm-undo="The image is deleted. A new one can be uploaded afterwards.">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button class="btn btn-small btn-secondary" type="submit">Remove Receipt</button>
+                                    </form>
+                                </div>
                             @endif
-                        </div>
-                    @endforeach
-                </div>
-            @endif
+                        @else
+                            <p class="receipt-line-note">Available after this lift is marked Lifted.</p>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
             <x-slot:footer>
                 {{-- Part 16 #4: a lift still Scheduled can be edited (read-only from In Transit on). --}}
                 @if (isset($liftEdits[$row['id']]))

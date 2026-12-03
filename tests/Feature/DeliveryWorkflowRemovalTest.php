@@ -15,10 +15,8 @@ class DeliveryWorkflowRemovalTest extends TestCase
     {
         foreach ([
             'dispatch.fuel-lifting.deliveries.store',
-            'dispatch.fuel-lifting.deliveries.status',
             'dispatch.fuel-lifting.deliveries.assignment',
             'admin.fuel-lifting.deliveries.store',
-            'admin.fuel-lifting.deliveries.status',
             'admin.fuel-lifting.deliveries.assignment',
             'driver.assigned-deliveries',
             'driver.assigned-deliveries.completed',
@@ -42,9 +40,13 @@ class DeliveryWorkflowRemovalTest extends TestCase
             ->assertOk()
             ->assertSee('Fuel Lifting Operations');
 
-        $this->actingAs($driver)
-            ->get(route('driver.fuel-lifting'))
+        $this->actingAs($dispatchOfficer)
+            ->get(route('dispatch.fuel-lifting.deliveries'))
             ->assertOk()
-            ->assertSee('Fuel Lifting Operations');
+            ->assertSee('Deliveries');
+
+        $this->actingAs($driver)
+            ->get('/driver/fuel-lifting')
+            ->assertRedirect(route('login'));
     }
 }

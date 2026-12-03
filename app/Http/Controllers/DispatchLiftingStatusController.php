@@ -79,7 +79,7 @@ class DispatchLiftingStatusController extends Controller
                 'updated_at' => now(),
             ];
 
-            if ($nextStatus === 'completed') {
+            if (in_array($nextStatus, ['lifted', 'completed'], true)) {
                 $updates['hauled_at'] = $row->hauled_at ?: now();
             }
 

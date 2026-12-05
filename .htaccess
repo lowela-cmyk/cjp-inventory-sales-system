@@ -1,3 +1,9 @@
+# public/ carries its own .htaccess (RewriteEngine On), so the rewrite rules below never run inside it.
+# mod_alias is applied before any folder's rewrite rules, so this blocks it (and templates/) everywhere.
+<IfModule mod_alias.c>
+    RedirectMatch 403 ^/(?:public|templates)(?:/|$)
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
@@ -11,7 +17,8 @@
     RewriteRule ^(?:phpunit(?:\.[a-z]+)?\.xml|vite\.config\.js)$ - [F,L,NC]
 
     # Repository-only folders that are not part of the public site.
-    RewriteRule ^(?:docs|graphify-out|outputs|node_modules|lang)(?:/|$) - [F,L,NC]
+    # public/ is the unflattened copy (its files are synced into this root on deploy); templates/ is repo-only.
+    RewriteRule ^(?:docs|graphify-out|outputs|node_modules|lang|public|templates)(?:/|$) - [F,L,NC]
 
     # Keep the Laravel application and configuration outside the public URL space.
     RewriteRule ^(?:\.env|artisan|composer\.(?:json|lock)|package(?:-lock)?\.json|app|bootstrap|config|database|resources|routes|scripts|storage|tests|vendor)(?:/|$) - [F,L,NC]

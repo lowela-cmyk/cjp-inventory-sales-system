@@ -173,6 +173,11 @@ cd \"\$APP\"
 # Preserve flattened public_html index.php and .htaccess
 unzip -oq \"\$ZIP\" -x index.php .htaccess -d \"\$APP\"
 
+# Flattened layout: public/ files must also exist in the document root (logo, favicon, robots)
+mkdir -p \"\$APP/images\"
+cp -Rf \"\$APP/public/images/.\" \"\$APP/images/\"
+cp -f \"\$APP/public/favicon.ico\" \"\$APP/public/robots.txt\" \"\$APP/\"
+
 # Sync public/build/ -> build/ safely, then prune stale assets not in manifest.json
 mkdir -p \"\$APP/build/assets\"
 cp -Rf \"\$APP/public/build/.\" \"\$APP/build/\"
@@ -231,6 +236,14 @@ if [[ "$LOGIN_CODE" != "200" ]]; then
     exit 1
 fi
 
+LOGO_CODE="$(curl -s -o /dev/null -w "%{http_code}" "${SITE_URL}/images/cjp-logo.png")"
+echo "  /images/cjp-logo.png => HTTP ${LOGO_CODE}"
+if [[ "$LOGO_CODE" != "200" ]]; then
+    echo "Error: logo not served from the document root" >&2
+    rollback_remote
+    exit 1
+fi
+
 for blocked_path in \
     "/.env" \
     "/storage/logs/laravel.log" \
@@ -242,7 +255,9 @@ for blocked_path in \
     "/config/app.php" \
     "/routes/web.php" \
     "/.hostinger/" \
-    "/CLAUDE.md"; do
+    "/CLAUDE.md" \
+    "/public/index.php" \
+    "/templates/"; do
     code="$(curl -s -o /dev/null -w "%{http_code}" "${SITE_URL}${blocked_path}")"
     echo "  ${blocked_path} => HTTP ${code}"
     if [[ "$code" != "403" && "$code" != "404" ]]; then

@@ -2,28 +2,29 @@
 set -euo pipefail
 
 # Reusable Hostinger deployment script for CJP Southern Star OPC (flattened public_html layout).
-# No secrets are stored in this file; pass DEPLOY_HOST (or --host <ip>) at runtime.
+# No secrets are stored in this file. Each site lives on its own Hostinger account; pick one with --site.
 
-DEPLOY_USER="${DEPLOY_USER:-u605447851}"
-DEPLOY_HOST="${DEPLOY_HOST:-}"
+SITE=""
 DEPLOY_PORT="${DEPLOY_PORT:-65002}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/cjp_hostinger}"
-APP_DIR="${APP_DIR:-domains/cjpfuelvision.online/public_html}"
 PHP_BIN="${PHP_BIN:-/opt/alt/php83/usr/bin/php}"
 MYSQLDUMP_BIN="${MYSQLDUMP_BIN:-/usr/bin/mysqldump}"
-SITE_URL="${SITE_URL:-https://cjpfuelvision.online}"
 ZIP_PATH="${ZIP_PATH:-$HOME/Desktop/cjp-hostinger.zip}"
 BUILD_ZIP=0
+HOST_ARG=""
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") --host <server-ip> [--zip <path>] [--build]
+Usage: $(basename "$0") --site <domain> [--host <server-ip>] [--zip <path>] [--build]
 
 Options:
-  --host <ip>    SSH host/IP (or set DEPLOY_HOST)
-  --zip <path>   Local deploy zip (default: ~/Desktop/cjp-hostinger.zip)
-  --build        Build a fresh zip from git HEAD (vite build + composer --no-dev) before deploying
-  -h, --help     Show this help
+  --site <domain>  Target site (required):
+                     cjpwholesalemonitoring.online  (user u944374253, 153.92.8.204)
+                     cjpfuelvision.online           (user u605447851, 46.202.186.136; account expired)
+  --host <ip>      Override the site's SSH host/IP (or set DEPLOY_HOST)
+  --zip <path>     Local deploy zip (default: ~/Desktop/cjp-hostinger.zip)
+  --build          Build a fresh zip from git HEAD (vite build + composer --no-dev) before deploying
+  -h, --help       Show this help
 
 Environment overrides:
   DEPLOY_USER, DEPLOY_HOST, DEPLOY_PORT, SSH_KEY, APP_DIR, PHP_BIN, SITE_URL, ZIP_PATH
@@ -32,7 +33,8 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --host) DEPLOY_HOST="${2:-}"; shift 2 ;;
+        --site) SITE="${2:-}"; shift 2 ;;
+        --host) HOST_ARG="${2:-}"; shift 2 ;;
         --zip) ZIP_PATH="${2:-}"; shift 2 ;;
         --build) BUILD_ZIP=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -40,10 +42,23 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "$DEPLOY_HOST" ]]; then
-    echo "Error: server IP is required (--host <ip> or DEPLOY_HOST=...)." >&2
-    exit 1
-fi
+case "$SITE" in
+    cjpwholesalemonitoring.online)
+        SITE_USER="u944374253"; SITE_HOST="153.92.8.204" ;;
+    cjpfuelvision.online)
+        SITE_USER="u605447851"; SITE_HOST="46.202.186.136" ;;
+    "")
+        echo "Error: --site <domain> is required." >&2; usage; exit 1 ;;
+    *)
+        echo "Error: unknown site '$SITE'." >&2; usage; exit 1 ;;
+esac
+
+DEPLOY_USER="${DEPLOY_USER:-$SITE_USER}"
+DEPLOY_HOST="${HOST_ARG:-${DEPLOY_HOST:-$SITE_HOST}}"
+APP_DIR="${APP_DIR:-domains/${SITE}/public_html}"
+SITE_URL="${SITE_URL:-https://${SITE}}"
+
+echo "==> Target: ${SITE_URL} (${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PORT}, ~/${APP_DIR})"
 
 if [[ ! -f "$SSH_KEY" ]]; then
     echo "Error: SSH key not found at $SSH_KEY" >&2
@@ -225,7 +240,9 @@ for blocked_path in \
     "/app/Models/User.php" \
     "/database/" \
     "/config/app.php" \
-    "/routes/web.php"; do
+    "/routes/web.php" \
+    "/.hostinger/" \
+    "/CLAUDE.md"; do
     code="$(curl -s -o /dev/null -w "%{http_code}" "${SITE_URL}${blocked_path}")"
     echo "  ${blocked_path} => HTTP ${code}"
     if [[ "$code" != "403" && "$code" != "404" ]]; then

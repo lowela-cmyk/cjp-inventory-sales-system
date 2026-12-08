@@ -348,7 +348,7 @@ class AdminUserManagementTest extends TestCase
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8')
             ->assertSee('CJP Southern Star OPC User Management')
             ->assertSee('Export Admin')
-            ->assertSee('Approved')
+            ->assertDontSee('Approval Status')
             ->assertDontSee('Export Driver');
 
         $this->actingAs($admin)

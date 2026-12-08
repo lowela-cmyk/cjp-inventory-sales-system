@@ -3,7 +3,7 @@
     $staffId = fn ($user) => 'EMP-'.str_pad((string) $user->id, 6, '0', STR_PAD_LEFT);
     $driverId = fn ($driver) => $driver->driver_code ?: 'DRV-'.str_pad((string) $driver->id, 6, '0', STR_PAD_LEFT);
     $filters = $filters ?? [];
-    $filterOptions = $filterOptions ?? ['statuses' => [], 'approvalStatuses' => [], 'locations' => collect(), 'companies' => collect()];
+    $filterOptions = $filterOptions ?? ['statuses' => [], 'locations' => collect(), 'companies' => collect()];
     $tabFilters = fn (string $tab): array => $tab === $activeTab ? $filters : [];
 @endphp
 
@@ -26,12 +26,11 @@
                 <x-filter.search label="Search office staff" :value="$tabFilters('office')['search'] ?? null" />
                 <x-filter.select name="role" label="Position" :options="$officeRoles" :selected="$tabFilters('office')['role'] ?? null" />
                 <x-filter.select name="status" label="Account Status" :options="$filterOptions['statuses']" :selected="$tabFilters('office')['status'] ?? null" />
-                <x-filter.select name="approval_status" label="Approval Status" :options="$filterOptions['approvalStatuses']" :selected="$tabFilters('office')['approval_status'] ?? null" />
                 <button class="btn btn-secondary btn-wide" type="button" data-modal-open="staff-add">+ Add Office Staff</button>
             </x-filter.bar>
             <div class="table-wrap">
                 <table class="admin-table" data-card-keys="0,1,2">
-                    <thead><tr><th>Staff ID</th><th>Name</th><th>Position</th><th>Account Status</th><th>Approval Status</th><th>Email</th><th>Contact Number</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Staff ID</th><th>Name</th><th>Position</th><th>Account Status</th><th>Email</th><th>Contact Number</th><th>Actions</th></tr></thead>
                     <tbody>
                         @forelse ($staff as $row)
                             <tr>
@@ -39,13 +38,12 @@
                                 <td>{{ $row->name }}</td>
                                 <td>{{ $row->role_label }}</td>
                                 <td><x-admin.status-badge :status="ucfirst($row->status)" /></td>
-                                <td><x-admin.status-badge :status="ucfirst($row->approval_status)" /></td>
                                 <td>{{ $row->email }}</td>
                                 <td>{{ $row->phone ?: 'N/A' }}</td>
                                 <td><button class="btn btn-secondary" type="button" data-modal-open="staff-edit-{{ $row->id }}">Edit</button></td>
                             </tr>
                         @empty
-                            <tr><td class="empty-cell" colspan="8">No office staff accounts found.</td></tr>
+                            <tr><td class="empty-cell" colspan="7">No office staff accounts found.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -145,7 +143,6 @@
                     <div class="form-row"><label for="staff_email_{{ $row->id }}">Email</label><input form="staff-update-{{ $row->id }}" id="staff_email_{{ $row->id }}" name="email" type="email" value="{{ old('email', $row->email) }}" required></div>
                     <div class="form-row"><label for="staff_phone_{{ $row->id }}">Contact Number</label><input form="staff-update-{{ $row->id }}" id="staff_phone_{{ $row->id }}" name="phone" type="tel" value="{{ old('phone', $row->phone) }}"></div>
                     <div class="form-row"><label for="staff_status_{{ $row->id }}">Status</label><select form="staff-update-{{ $row->id }}" id="staff_status_{{ $row->id }}" name="status" required>@foreach ($statuses as $status)<option value="{{ $status }}" @selected(old('status', $row->status) === $status)>{{ ucfirst($status) }}</option>@endforeach</select></div>
-                    <div class="form-row"><label>Approval Status</label><div class="form-status-value"><x-admin.status-badge :status="ucfirst($row->approval_status)" /></div></div>
                     <div class="form-row"><label for="staff_password_{{ $row->id }}">Password</label><x-password-input id="staff_password_{{ $row->id }}" name="password" placeholder="Leave blank to keep current password" form="staff-update-{{ $row->id }}" /></div>
                     <div class="form-row"><label for="staff_password_confirmation_{{ $row->id }}">Confirm Password</label><x-password-input id="staff_password_confirmation_{{ $row->id }}" name="password_confirmation" placeholder="Confirm New Password" form="staff-update-{{ $row->id }}" /></div>
                 </div>

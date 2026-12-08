@@ -68,6 +68,38 @@ class DashboardSummaryCardsTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_sales_kpi_cards_follow_the_receivables_filters(): void
+    {
+        Carbon::setTestNow('2026-09-01 10:00:00');
+        $records = $this->records();
+        $this->dashboardData($records);
+
+        // Only SLS-DASH-OLD (08-30, 30,000, fully paid) falls in this range.
+        $this->actingAs($records['salesOfficer'])
+            ->get(route('sales-officer.sales', ['date_from' => '2026-08-30', 'date_to' => '2026-08-30']))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Total Sales', 'PHP 30,000', 'Valid sales (filtered)',
+                "Today's Sales", 'PHP 0',
+                'Payments Collected', 'PHP 30,000',
+                'Outstanding Receivables', 'PHP 0',
+                'Active Customers', '1',
+            ]);
+
+        // Only SLS-DASH-TODAY (120,000, 70,000 paid) is partially paid; the cancelled sale never counts.
+        $this->actingAs($records['salesOfficer'])
+            ->get(route('sales-officer.sales', ['status' => 'partially_paid']))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Total Sales', 'PHP 120,000',
+                "Today's Sales", 'PHP 120,000',
+                'Payments Collected', 'PHP 70,000',
+                'Outstanding Receivables', 'PHP 50,000',
+            ]);
+
+        Carbon::setTestNow();
+    }
+
     public function test_dashboard_summary_cards_show_zero_empty_states_without_mock_values(): void
     {
         $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);

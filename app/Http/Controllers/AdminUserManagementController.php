@@ -24,8 +24,6 @@ class AdminUserManagementController extends Controller
 
     private const STATUSES = ['active', 'inactive'];
 
-    private const APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
-
     public function index(Request $request): View
     {
         $activeTab = $request->query('tab', session('user_management_tab', 'office'));
@@ -34,7 +32,6 @@ class AdminUserManagementController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'role' => ['nullable', Rule::in(array_keys(self::OFFICE_ROLES))],
             'status' => ['nullable', Rule::in(self::STATUSES)],
-            'approval_status' => ['nullable', Rule::in(self::APPROVAL_STATUSES)],
         ]);
         // Filters belong to the tab whose toolbar submitted them; the other tabs stay unfiltered.
         $filters = array_filter($data, fn (mixed $value): bool => $value !== null && $value !== '');
@@ -50,7 +47,6 @@ class AdminUserManagementController extends Controller
             'filters' => $filters,
             'filterOptions' => [
                 'statuses' => array_combine(self::STATUSES, array_map('ucfirst', self::STATUSES)),
-                'approvalStatuses' => array_combine(self::APPROVAL_STATUSES, array_map('ucfirst', self::APPROVAL_STATUSES)),
             ],
         ]);
     }
@@ -83,7 +79,7 @@ class AdminUserManagementController extends Controller
                 ]);
             }
         } else {
-            $this->writeCsvRow($handle, ['Staff ID', 'Name', 'Position', 'Account Status', 'Approval Status', 'Email', 'Contact Number']);
+            $this->writeCsvRow($handle, ['Staff ID', 'Name', 'Position', 'Account Status', 'Email', 'Contact Number']);
 
             foreach ($this->staffRows() as $row) {
                 $this->writeCsvRow($handle, [
@@ -91,7 +87,6 @@ class AdminUserManagementController extends Controller
                     $row->name,
                     $row->role_label,
                     ucfirst($row->status),
-                    ucfirst($row->approval_status),
                     $row->email,
                     $row->phone ?: 'N/A',
                 ]);
@@ -404,7 +399,6 @@ class AdminUserManagementController extends Controller
                 ->orWhere('phone', 'like', '%'.$term.'%')))
             ->when($filters['role'] ?? null, fn ($query, string $role) => $query->where('role', $role))
             ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
-            ->when($filters['approval_status'] ?? null, fn ($query, string $status) => $query->where('approval_status', $status))
             ->orderBy('id');
 
         return $perPage !== null
@@ -425,7 +419,6 @@ class AdminUserManagementController extends Controller
                 ->orWhere('users.phone', 'like', '%'.$term.'%')->orWhere('driver_profiles.driver_code', 'like', '%'.$term.'%')
                 ->orWhere('driver_profiles.license_number', 'like', '%'.$term.'%')))
             ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('users.status', $status))
-            ->when($filters['approval_status'] ?? null, fn ($query, string $status) => $query->where('users.approval_status', $status))
             ->orderBy('users.id');
 
         $columns = [

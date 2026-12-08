@@ -137,7 +137,10 @@ class SalesOfficerCustomerController extends Controller
                 'accountStatuses' => collect(self::ACCOUNT_STATUSES)->mapWithKeys(fn (string $status): array => [$status => $this->label($status)])->all(),
                 'locations' => DB::table('customers')->whereNotNull('location')->where('location', '!=', '')->distinct()->orderBy('location')->pluck('location', 'location'),
             ],
-            'summaryCards' => $dashboardSummary->salesCards(),
+            // The KPI cards follow the Receivables search and filters; with none set they show the overall figures.
+            'summaryCards' => $activeTab === 'receivables' && ($normalizedSearch !== null || $filters !== [])
+                ? $this->filteredSalesCards($dashboardSummary, $normalizedSearch, $filters)
+                : $dashboardSummary->salesCards(),
             'sales' => $activeTab === 'receivables' ? $this->salesRows($normalizedSearch, perPage: \App\Support\TablePagination::size(), filters: $filters) : collect(),
             'customers' => $activeTab === 'customers' ? $this->customerRows($normalizedSearch, perPage: \App\Support\TablePagination::size(), filters: $filters) : collect(),
             'customerOptions' => $this->customerOptions($state === 'customers' ? $normalizedSearch : null),
@@ -1192,15 +1195,11 @@ class SalesOfficerCustomerController extends Controller
     }
 
     /**
-     * @param  array{status?: ?string, delivery_status?: ?string, delivery_type?: ?string, date_from?: ?string, date_to?: ?string, fuel_type_id?: int|string|null}  $filters
+     * The sales the Receivables table lists for a search and filters, with each sale's item totals (items_total) and
+     * active payments (payments_total) joined. The table and its KPI cards both read from it.
      */
-    private function salesRows(?string $search, ?int $perPage = 25, array $filters = [])
+    private function filteredSalesQuery(?string $search, array $filters): Builder
     {
-        // Existing installations may reach this code before the Part 17 migration has been applied.
-        $updatedByJoin = Schema::hasColumn('sales', 'updated_by')
-            ? DB::raw('COALESCE(sales.updated_by, sales.delivery_status_updated_by)')
-            : 'sales.delivery_status_updated_by';
-
         $payments = ActivePayments::query()
             ->selectRaw('sale_id, COALESCE(SUM(amount), 0) as total_paid')
             ->groupBy('sale_id');
@@ -1210,18 +1209,11 @@ class SalesOfficerCustomerController extends Controller
             ->selectRaw('sale_items.sale_id, COUNT(*) as item_count, SUM(sale_items.quantity_liters) as total_quantity_liters, SUM(sale_items.line_total) as sale_total, MIN(fuel_types.name) as first_fuel_name')
             ->groupBy('sale_items.sale_id');
 
-        $query = DB::table('sales')
+        return DB::table('sales')
             ->joinSub($items, 'items_total', 'items_total.sale_id', '=', 'sales.id')
             ->join('customers', 'customers.id', '=', 'sales.customer_id')
             ->leftJoin('receivables', 'receivables.sale_id', '=', 'sales.id')
             ->leftJoinSub($payments, 'payments_total', 'payments_total.sale_id', '=', 'sales.id')
-            ->leftJoin('trucks as delivery_trucks', 'delivery_trucks.id', '=', 'sales.delivery_truck_id')
-            ->leftJoin('users as delivery_drivers', 'delivery_drivers.id', '=', 'sales.delivery_driver_user_id')
-            // Part 17 #7: who recorded the sale and who last changed it (older sales: whoever last set its delivery status).
-            ->leftJoin('users as sale_creators', 'sale_creators.id', '=', 'sales.created_by')
-            ->leftJoin('users as sale_updaters', 'sale_updaters.id', '=', $updatedByJoin)
-            // Part 20 #2: who last set the delivery status, and when.
-            ->leftJoin('users as delivery_updaters', 'delivery_updaters.id', '=', 'sales.delivery_status_updated_by')
             ->whereNull('sales.deleted_at')
             ->when($search, fn (Builder $query): Builder => $this->search($query, $search, [
                 'sales.sale_code',
@@ -1242,7 +1234,52 @@ class SalesOfficerCustomerController extends Controller
                     ->whereColumn('filter_items.sale_id', 'sales.id')
                     ->where('filter_items.fuel_type_id', (int) $fuelTypeId)
             ))
-            ->when($filters['status'] ?? null, fn (Builder $query, string $status): Builder => $this->whereReceivableStatus($query, $status))
+            ->when($filters['status'] ?? null, fn (Builder $query, string $status): Builder => $this->whereReceivableStatus($query, $status));
+    }
+
+    /**
+     * The Receivables KPI cards narrowed to the same search and filters as the table. Like the unfiltered cards, the
+     * money figures count valid (not draft or cancelled) sales only.
+     *
+     * @return array<int, array{label: string, value: string, caption: string}>
+     */
+    private function filteredSalesCards(DashboardSummaryService $summary, ?string $search, array $filters): array
+    {
+        $valid = $this->filteredSalesQuery($search, $filters)->whereIn('sales.status', DashboardSummaryService::VALID_SALE_STATUSES);
+        $paid = 'COALESCE(payments_total.total_paid, 0)';
+        $totals = (clone $valid)
+            ->selectRaw("COALESCE(SUM(items_total.sale_total), 0) as total_sales, COALESCE(SUM({$paid}), 0) as collected, COALESCE(SUM(CASE WHEN items_total.sale_total > {$paid} THEN items_total.sale_total - {$paid} ELSE 0 END), 0) as outstanding")
+            ->first();
+        $today = (float) (clone $valid)->whereDate('sales.sale_date', now()->toDateString())->sum('items_total.sale_total');
+        $customers = (int) $this->filteredSalesQuery($search, $filters)->where('customers.status', 'active')->distinct()->count('sales.customer_id');
+
+        return [
+            ['label' => 'Total Sales', 'value' => $summary->formatMoney((float) $totals->total_sales), 'caption' => 'Valid sales (filtered)'],
+            ['label' => "Today's Sales", 'value' => $summary->formatMoney($today), 'caption' => 'Valid sales today (filtered)'],
+            ['label' => 'Payments Collected', 'value' => $summary->formatMoney((float) $totals->collected), 'caption' => 'Recorded payments (filtered)'],
+            ['label' => 'Outstanding Receivables', 'value' => $summary->formatMoney((float) $totals->outstanding), 'caption' => 'Unpaid balances (filtered)'],
+            ['label' => 'Active Customers', 'value' => number_format($customers), 'caption' => 'Customers in filtered sales'],
+        ];
+    }
+
+    /**
+     * @param  array{status?: ?string, delivery_status?: ?string, delivery_type?: ?string, date_from?: ?string, date_to?: ?string, fuel_type_id?: int|string|null}  $filters
+     */
+    private function salesRows(?string $search, ?int $perPage = 25, array $filters = [])
+    {
+        // Existing installations may reach this code before the Part 17 migration has been applied.
+        $updatedByJoin = Schema::hasColumn('sales', 'updated_by')
+            ? DB::raw('COALESCE(sales.updated_by, sales.delivery_status_updated_by)')
+            : 'sales.delivery_status_updated_by';
+
+        $query = $this->filteredSalesQuery($search, $filters)
+            ->leftJoin('trucks as delivery_trucks', 'delivery_trucks.id', '=', 'sales.delivery_truck_id')
+            ->leftJoin('users as delivery_drivers', 'delivery_drivers.id', '=', 'sales.delivery_driver_user_id')
+            // Part 17 #7: who recorded the sale and who last changed it (older sales: whoever last set its delivery status).
+            ->leftJoin('users as sale_creators', 'sale_creators.id', '=', 'sales.created_by')
+            ->leftJoin('users as sale_updaters', 'sale_updaters.id', '=', $updatedByJoin)
+            // Part 20 #2: who last set the delivery status, and when.
+            ->leftJoin('users as delivery_updaters', 'delivery_updaters.id', '=', 'sales.delivery_status_updated_by')
             ->orderByDesc('sales.sale_date')
             ->orderByDesc('sales.id');
 
